@@ -1,7 +1,7 @@
 # Fitbit-App
 
-Die App **Pebble** ([github.com/medpar/pebble](https://github.com/medpar/pebble), MIT) mit drei Zusätzen für das Fitbit Air:
-Fitbit-Timer per Siri, Tab „Gym“ und Habit-Tracker. GitHub baut die App, installiert wird sie mit **AltStore**.
+Die App **Pebble** ([github.com/medpar/pebble](https://github.com/medpar/pebble), MIT) mit vier Zusätzen für das Fitbit Air:
+Fitbit-Timer per Siri, Tab „Gym“, Habit-Tracker und Home-Bildschirm-Widgets. GitHub baut die App, installiert wird sie mit **AltStore**.
 
 ## AltStore-Quelle
 In AltStore: **Sources → + →** diese Adresse einfügen:
@@ -18,6 +18,8 @@ Daten (Gym, Habits, Armband-Schlüssel) bleiben bei Updates erhalten – nur Lö
 |---|---|
 | `FitbitTimer.swift` | Siri-Aktionen „Fitbit-Timer starten / löschen / anzeigen“ (einmaliger Wecker auf dem Armband, jetzt + N min) |
 | `GymHabits.swift` | Tab „Gym“ und Chip „Habits“ unter Trends |
+| `PebbleWidget.swift` (+ `.cmake`, `.entitlements`, `-Info.plist`) | Widgets „Heute“ und „Habits“ |
+| `WidgetDaten.swift`, `WidgetAbgleich.swift` | gemeinsamer Ordner von App und Widget: Werte hin, Haken zurück |
 | `einbauen.sh` | legt beides in Pebble ab (fester Stand `ac1b90f`) |
 | `quelle.py` | schreibt die AltStore-Quelle `altstore.json` |
 | `.github/workflows/bauen.yml` | der Bauauftrag (Mac-Server von GitHub) |

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Version 3 · Baut unsere Zusätze in Pebble ein (wird von GitHub Actions aufgerufen, siehe
+# Version 4 · Baut unsere Zusätze in Pebble ein (wird von GitHub Actions aufgerufen, siehe
 # .github/workflows/bauen.yml). Aufruf:  sh einbauen.sh <Pebble-Ordner>
 # Pebble muss auf dem festen Stand ac1b90f stehen – die Änderungen unten passen genau dazu.
 set -eu
@@ -32,5 +32,16 @@ grep -q 'DarstellungAuswahl' App/UI/BandScreen.swift || halt "Darstellungs-Auswa
 perl -pi -e 's/PRODUCT_BUNDLE_IDENTIFIER "com\.medpar\.air\.companion"/PRODUCT_BUNDLE_IDENTIFIER "de.fitbittimer.app"/' App/CMakeLists.txt
 grep -q 'de.fitbittimer.app' App/CMakeLists.txt || halt "App-Kennung ließ sich nicht setzen."
 
+# 4. Home-Bildschirm-Widget: eigenes Ziel im Xcode-Projekt, gemeinsamer Ordner (App Group) mit der App
+mkdir -p App/Widget
+cp "$HIER/WidgetDaten.swift" "$HIER/WidgetAbgleich.swift" App/
+cp "$HIER/PebbleWidget.swift" "$HIER/PebbleWidget.entitlements" App/Widget/
+cp "$HIER/PebbleWidget-Info.plist" App/Widget/Info.plist
+cat "$HIER/PebbleWidget.cmake" >> App/CMakeLists.txt
+perl -0pi -e 's/(        services = Services\.shared\n)(    \})/$1        WidgetAbgleich.shared.starten()\n$2/' App/UI/PebbleApp.swift
+[ "$(grep -c 'WidgetAbgleich.shared.starten()' App/UI/PebbleApp.swift)" -eq 1 ] || halt "Widget-Abgleich ließ sich nicht einbauen."
+perl -0pi -e 's#(</dict></plist>)#<key>com.apple.security.application-groups</key><array><string>group.de.fitbittimer.app</string></array>$1#' App/Pebble.entitlements
+grep -q 'group.de.fitbittimer.app' App/Pebble.entitlements || halt "App Group ließ sich nicht eintragen."
+
 echo "Zusätze eingebaut."
-# Ende Version 3
+# Ende Version 4
