@@ -1,5 +1,6 @@
-# Version 1 · Baut die Fitbit-App (Pebble + unsere Zusätze) auf GitHubs Mac-Servern, legt die .ipa als
+# Version 2 · Baut die Fitbit-App (Pebble + unsere Zusätze) auf GitHubs Mac-Servern, legt die .ipa als
 # Release ab und trägt sie in die AltStore-Quelle altstore.json ein (AltStore zeigt dann „Update“).
+# Bei Pull Requests wird nur probegebaut (kein Release, kein AltStore-Update).
 # Läuft bei jeder Änderung am Code auf main, oder von Hand: Reiter „Actions“ → „App bauen“ → „Run workflow“.
 name: App bauen
 
@@ -10,7 +11,10 @@ on:
       - '*.swift'
       - 'einbauen.sh'
       - 'quelle.py'
+      - 'PebbleWidget*'
       - '.github/workflows/bauen.yml'
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -58,7 +62,7 @@ jobs:
             -destination 'generic/platform=iOS' \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build > bau.log 2>&1 && rc=0 || rc=$?
-          grep -E 'warning: .*(FitbitTimer|GymHabits|TrendsScreen)|\*\* BUILD' bau.log || true
+          grep -E 'warning: .*(FitbitTimer|GymHabits|TrendsScreen|Widget)|\*\* BUILD' bau.log || true
           if [ "$rc" != 0 ]; then
             echo "===== FEHLER ====="
             grep -B2 -A8 'error:' bau.log | head -300 || tail -150 bau.log
@@ -73,6 +77,13 @@ jobs:
           # Versionsnummer je Build, sonst erkennt AltStore kein Update
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 1.1.$GITHUB_RUN_NUMBER" "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $GITHUB_RUN_NUMBER" "$APP/Info.plist"
+          # Widget: steckt in der App, braucht dieselbe Versionsnummer und wird zuerst signiert
+          WIDGET="$APP/PlugIns/PebbleWidget.appex"
+          test -f "$WIDGET/PebbleWidget" || { echo "Widget fehlt in der App"; find "$APP" -maxdepth 2; exit 1; }
+          test -d "$WIDGET/Metadata.appintents" || { echo "Widget ohne Aktions-Daten – Abhaken ginge nicht"; exit 1; }
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 1.1.$GITHUB_RUN_NUMBER" "$WIDGET/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $GITHUB_RUN_NUMBER" "$WIDGET/Info.plist"
+          codesign --force --sign - --entitlements App/Widget/PebbleWidget.entitlements "$WIDGET"
           codesign --force --sign - --entitlements App/Pebble.entitlements "$APP"
           mkdir -p Payload && cp -R "$APP" Payload/
           zip -qry "$GITHUB_WORKSPACE/Fitbit-App.ipa" Payload
@@ -80,6 +91,7 @@ jobs:
           echo "APP=$PWD/$APP" >> "$GITHUB_ENV"
 
       - name: Als Release ablegen
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -89,6 +101,7 @@ jobs:
             --notes "Wird über die AltStore-Quelle verteilt. Von Hand: Fitbit-App.ipa laden, AltStore → My Apps → +."
 
       - name: AltStore-Quelle aktualisieren
+        if: github.ref == 'refs/heads/main'
         run: |
           git pull -q --rebase origin main
           python3 quelle.py "$APP" Fitbit-App.ipa "$GITHUB_RUN_NUMBER" "build-$GITHUB_RUN_NUMBER"
@@ -97,4 +110,4 @@ jobs:
           git add altstore.json
           git commit -q -m "AltStore-Quelle: Build $GITHUB_RUN_NUMBER"
           git push -q origin HEAD:main
-# Ende Version 1
+# Ende Version 2
