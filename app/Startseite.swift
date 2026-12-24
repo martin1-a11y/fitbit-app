@@ -48,7 +48,7 @@ enum Kachel: String, CaseIterable, Identifiable {
         case .timer: return "Timer"
         case .letztes: return T("Last", "Zuletzt")
         case .schlafqualitaet: return T("Quality", "Qualität")
-        case .wochenschritte: return T("7 days", "7 Tage")
+        case .wochenschritte: return T("Avg steps", "Ø Schritte")
         default: return titel
         }
     }
@@ -81,6 +81,16 @@ enum Kachel: String, CaseIterable, Identifiable {
         case .puls, .ruhepuls: return Tone.heart
         default: return Tone.moss
         }
+    }
+}
+
+extension Kachel {
+    /// Abschnitte unter „Kachel hinzufügen“. Jede Kachel gehört in genau einen.
+    static var gruppen: [(name: String, kacheln: [Kachel])] {
+        [(T("Sleep", "Schlaf"), [.schlaf, .schlafqualitaet, .schlafmitte]),
+         (T("Heart and body", "Herz und Körper"), [.puls, .ruhepuls, .hrv, .koerper, .erholung, .gewicht]),
+         (T("Movement", "Bewegung"), [.schritte, .wochenschritte, .training, .letztes, .gym, .form]),
+         (T("Everyday and band", "Alltag und Armband"), [.habits, .timer, .wecker, .akku])]
     }
 }
 
@@ -209,7 +219,7 @@ struct TodayScreen: View {
 
     private var kopf: some View {
         HStack {
-            Text(Date().formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Sprache.locale)))
+            Text(datumText(Date(), .dateTime.weekday(.abbreviated)).replacingOccurrences(of: ".", with: "") + ", " + datumText(Date(), .dateTime.day().month(.wide)))  // „Do, 24. Dezember“
                 .font(.subheadline).foregroundStyle(Tone.ink2)
             Spacer()
             StatusChip()
@@ -598,23 +608,14 @@ private struct KachelAuswahl: View {
                             ForEach(Kachelgroesse.allCases, id: \.self) { Text($0.anzeige).tag($0) }
                         }
                         .pickerStyle(.segmented)
-                        KachelRaster {
-                            ForEach(fehlende) { art in
-                                // Knopf liegt darüber statt außen herum, denn manche Kacheln haben selbst Knöpfe
-                                KachelInhalt(art: art, groesse: groesse, aktionen: .keine).allowsHitTesting(false).accessibilityHidden(true)
-                                    .overlay {
-                                        Button { withAnimation(.snappy) { felder.append(Feld(art: art, groesse: groesse)) } } label: {
-                                            Color.clear.contentShape(Rectangle())
-                                                .overlay(alignment: .topTrailing) {
-                                                    Image(systemName: "plus").font(.footnote.weight(.bold)).foregroundStyle(Tone.onMoss)
-                                                        .frame(width: 26, height: 26).background(Tone.moss, in: Circle())
-                                                        .overlay(Circle().stroke(Tone.canvas, lineWidth: 2)).offset(x: 7, y: -7)
-                                                }
-                                        }
-                                        .accessibilityLabel(T("Add \(art.titel)", "\(art.titel) hinzufügen"))
-                                    }
-                                .transition(.scale(scale: 0.85).combined(with: .opacity))
-                                .layoutValue(key: KachelMass.self, value: groesse)
+                        ForEach(Kachel.gruppen, id: \.name) { gruppe in
+                            let hier = gruppe.kacheln.filter(fehlende.contains)
+                            if !hier.isEmpty {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    Text(gruppe.name).font(.subheadline.weight(.semibold)).foregroundStyle(Tone.ink).padding(.leading, 4).accessibilityAddTraits(.isHeader)
+                                    raster(hier)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
                     }
@@ -626,6 +627,28 @@ private struct KachelAuswahl: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(T("Done", "Fertig")) { dismiss() } } }
         }
         .presentationDragIndicator(.visible)
+    }
+
+    private func raster(_ kacheln: [Kachel]) -> some View {
+        KachelRaster {
+            ForEach(kacheln) { art in
+                // Knopf liegt darüber statt außen herum, denn manche Kacheln haben selbst Knöpfe
+                KachelInhalt(art: art, groesse: groesse, aktionen: .keine).allowsHitTesting(false).accessibilityHidden(true)
+                    .overlay {
+                        Button { withAnimation(.snappy) { felder.append(Feld(art: art, groesse: groesse)) } } label: {
+                            Color.clear.contentShape(Rectangle())
+                                .overlay(alignment: .topTrailing) {
+                                    Image(systemName: "plus").font(.footnote.weight(.bold)).foregroundStyle(Tone.onMoss)
+                                        .frame(width: 26, height: 26).background(Tone.moss, in: Circle())
+                                        .overlay(Circle().stroke(Tone.canvas, lineWidth: 2)).offset(x: 7, y: -7)
+                                }
+                        }
+                        .accessibilityLabel(T("Add \(art.titel)", "\(art.titel) hinzufügen"))
+                    }
+                .transition(.scale(scale: 0.85).combined(with: .opacity))
+                .layoutValue(key: KachelMass.self, value: groesse)
+            }
+        }
     }
 }
 
@@ -1653,11 +1676,13 @@ private struct Schrittwoche {
 private struct SchrittBalken: View {
     let woche: Schrittwoche
     let tage: Bool
+    /// Kleine Kachel: Wochentage nur mit einem Buchstaben
+    var eng = false
     var body: some View {
         let hoch = max(woche.tage.map(\.wert).max() ?? 0, woche.ziel)
-        VStack(spacing: 5) {
+        VStack(spacing: eng ? 3 : 5) {
             GeometryReader { f in
-                HStack(alignment: .bottom, spacing: tage ? 8 : 3) {
+                HStack(alignment: .bottom, spacing: eng ? 4 : tage ? 8 : 3) {
                     ForEach(woche.tage, id: \.tag) { t in
                         RoundedRectangle(cornerRadius: tage ? 5 : 2, style: .continuous).fill(t.wert == 0 ? Tone.sunken : t.wert >= woche.ziel ? Tone.moss : Tone.moss.opacity(0.4))
                             .frame(height: max(4, f.size.height * CGFloat(t.wert / hoch)))
@@ -1666,9 +1691,9 @@ private struct SchrittBalken: View {
                 .frame(maxHeight: .infinity, alignment: .bottom)
             }
             if tage {
-                HStack(spacing: 8) {
+                HStack(spacing: eng ? 4 : 8) {
                     ForEach(woche.tage, id: \.tag) { t in
-                        Text(datumText(t.tag, .dateTime.weekday(.abbreviated))).font(.caption2.weight(Calendar.current.isDateInToday(t.tag) ? .bold : .regular)).foregroundStyle(Tone.ink2).frame(maxWidth: .infinity)
+                        Text(datumText(t.tag, .dateTime.weekday(eng ? .narrow : .abbreviated))).font(.system(size: eng ? 9 : 11).weight(Calendar.current.isDateInToday(t.tag) ? .bold : .regular)).foregroundStyle(Tone.ink2).frame(maxWidth: .infinity)
                     }
                 }
             }
@@ -1684,9 +1709,9 @@ private struct WochenschritteKachel: View {
         let woche = Schrittwoche(library, band)
         KachelKarte(art: .wochenschritte, breit: breit, dazu: T("Goal ", "Ziel ") + Int(woche.ziel).formatted(.number.locale(Sprache.locale))) {
             KachelZahl(zahl: woche.schnitt.map { Int($0).formatted(.number.locale(Sprache.locale)) } ?? "—", groesse: breit ? 40 : 34).padding(.top, 8)
-            KachelZeile(T("Average, without today", breit ? "Durchschnitt, ohne heute" : "Ø ohne heute"))
+            KachelZeile(breit ? T("Average per day, without today", "Durchschnitt am Tag, ohne heute") : T("per day, without today", "am Tag, ohne heute"))
             if !breit { Spacer(minLength: 0) }
-            SchrittBalken(woche: woche, tage: breit).frame(height: breit ? 96 : 36).padding(.top, breit ? 12 : 4)
+            SchrittBalken(woche: woche, tage: true, eng: !breit).frame(height: breit ? 96 : 46).padding(.top, breit ? 12 : 4)
         }
     }
 }
@@ -1800,7 +1825,7 @@ private struct FlacheKachel: View {
             }
         case .wochenschritte:
             let woche = Schrittwoche(library, band)
-            karte(woche.schnitt.map { Int($0).formatted(.number.locale(Sprache.locale)) }, "Ø") { SchrittBalken(woche: woche, tage: false).frame(width: 56, height: 36) }
+            karte(woche.schnitt.map { Int($0).formatted(.number.locale(Sprache.locale)) }) { SchrittBalken(woche: woche, tage: false).frame(width: 56, height: 36) }
         case .form:
             let staende = formStaende(library)
             karte(staende.last.map { Format.signed($0.form) }) { linie(staende.map { (x: $0.date.timeIntervalSince1970, y: $0.fitness) }, Tone.moss) }
