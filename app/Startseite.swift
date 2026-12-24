@@ -645,7 +645,7 @@ private struct KachelInhalt: View {
 
     var body: some View {
         // Karten mit eigenen Knöpfen drin: Antippen nur daneben. Alle anderen sind als Ganzes ein Knopf.
-        if [.training, .gewicht, .habits].contains(art) || breit && [.schritte, .koerper, .erholung].contains(art) {
+        if [.training, .gewicht, .habits, .timer].contains(art) || breit && [.schritte, .koerper, .erholung].contains(art) {
             passend.contentShape(Rectangle()).onTapGesture { aktionen.oeffnen(art) }
                 .accessibilityAction(named: T("Details", "Details")) { aktionen.oeffnen(art) }
         } else {
@@ -707,7 +707,7 @@ private struct KachelKarte<Inhalt: View>: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(breit ? 18 : 16)
         .background(Tone.surface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .accessibilityElement(children: art == .habits ? .contain : .combine)
+        .accessibilityElement(children: [.habits, .timer].contains(art) ? .contain : .combine)
     }
 }
 
@@ -1358,87 +1358,172 @@ private struct WeckerKachel: View {
 
 // MARK: Timer auf dem Armband (FitbitTimer.swift)
 
+/// Gewählte Zeit und Senden ans Armband, gemeinsam für Kachel und Seite. Die Zeit bleibt bis zum nächsten Mal stehen.
+@MainActor private final class TimerSteuerung: ObservableObject {
+    static let shared = TimerSteuerung()
+    static let schnell = [5, 10, 15, 20, 30, 45, 60, 90]
+    static let hoechstens = 1380
+    private static let schluessel = "fitbitTimer.timerMinuten"
+    @Published var minuten: Int { didSet { UserDefaults.standard.set(minuten, forKey: Self.schluessel) } }
+    @Published private(set) var sendet = false
+    @Published var meldung: String?
+    /// Nur Fehler aus der Kachel, als Hinweis darüber. Die Seite zeigt `meldung`.
+    @Published var fehler: String?
+
+    private init() {
+        let gemerkt = UserDefaults.standard.integer(forKey: Self.schluessel)
+        minuten = (1...Self.hoechstens).contains(gemerkt) ? gemerkt : 10
+    }
+
+    func starten(ausKachel: Bool = false) {
+        let vorher = FitbitTimer.laufend.map(\.faellig)
+        senden(ausKachel) { await FitbitTimer.starten(minuten: self.minuten) } gelungen: { FitbitTimer.laufend.map(\.faellig) != vorher }
+    }
+    func loeschen(ausKachel: Bool = false) { senden(ausKachel) { await FitbitTimer.allesLoeschen() } gelungen: { FitbitTimer.laufend.isEmpty } }
+    private func senden(_ ausKachel: Bool, _ was: @escaping @MainActor () async -> String, gelungen: @escaping @MainActor () -> Bool) {
+        guard !sendet, minuten > 0 else { return }
+        sendet = true; meldung = nil; fehler = nil
+        Task { @MainActor in
+            let satz = await was()
+            meldung = satz; sendet = false
+            if ausKachel, !gelungen() { fehler = satz }
+        }
+    }
+    /// Bis 10 in Einerschritten, darüber in Fünfern.
+    func schritt(_ richtung: Int) {
+        let neu = richtung > 0 ? (minuten < 10 ? minuten + 1 : (minuten / 5 + 1) * 5) : (minuten <= 10 ? minuten - 1 : (minuten - 1) / 5 * 5)
+        minuten = min(Self.hoechstens, max(1, neu))
+    }
+    nonisolated static func text(_ m: Int) -> (zahl: String, einheit: String) { m < 60 ? ("\(m)", "min") : ("\(m / 60):" + String(format: "%02d", m % 60), T("h", "Std.")) }
+    nonisolated static func rest(_ e: FitbitTimerEintrag) -> Int { max(1, Int((e.faellig.timeIntervalSinceNow / 60).rounded(.up))) }
+}
+
+/// Startet die gewählte Zeit. Läuft schon ein Timer, beendet derselbe Knopf ihn.
+private struct TimerKnopf: View {
+    @ObservedObject private var timer = TimerSteuerung.shared
+    let laeuft: Bool
+    var body: some View {
+        ZStack {
+            if timer.sendet { ProgressView().frame(width: 38, height: 38) } else {
+                RundKnopf(symbol: laeuft ? "xmark" : "play.fill") { if laeuft { timer.loeschen(ausKachel: true) } else { timer.starten(ausKachel: true) } }
+                    .accessibilityLabel(laeuft ? T("Delete timer", "Timer löschen") : T("Start timer", "Timer starten"))
+            }
+        }
+        .alert(T("Band timer", "Fitbit-Timer"), isPresented: Binding(get: { timer.fehler != nil }, set: { if !$0 { timer.fehler = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(timer.fehler ?? "") }
+    }
+}
+
 private struct TimerKachel: View {
+    @ObservedObject private var timer = TimerSteuerung.shared
     let breit: Bool
     var body: some View {
         TimelineView(.periodic(from: .now, by: 15)) { _ in
             let naechster = FitbitTimer.laufend.first
+            let zeit = TimerSteuerung.text(naechster.map(TimerSteuerung.rest) ?? timer.minuten)
             KachelKarte(art: .timer, breit: breit) {
-                KachelZahl(zahl: naechster.map { "\(max(1, Int(($0.faellig.timeIntervalSinceNow / 60).rounded(.up))))" } ?? T("Off", "Aus"), einheit: naechster == nil ? "" : "min", groesse: breit ? 40 : 36).padding(.top, 8)
-                KachelZeile(naechster.map { T("Buzzes at ", "Vibriert um ") + uhrzeit($0.faellig) } ?? T("Tap to start", "Tippen zum Starten"))
+                HStack {
+                    KachelZahl(zahl: zeit.zahl, einheit: zeit.einheit, groesse: breit ? 40 : 32)
+                    Spacer(minLength: 4)
+                    if breit, naechster == nil { schritt("minus", -1); schritt("plus", 1) }
+                    TimerKnopf(laeuft: naechster != nil)
+                }
+                .padding(.top, 8)
+                if let naechster {
+                    KachelZeile(T("Buzzes at ", "Vibriert um ") + uhrzeit(naechster.faellig)).padding(.top, 2)
+                } else if breit {
+                    HStack(spacing: 6) { ForEach(TimerSteuerung.schnell.prefix(6), id: \.self) { m in TimerWahl(minuten: m) } }.padding(.top, 12)
+                } else {
+                    Spacer(minLength: 4)
+                    HStack(spacing: 8) { schritt("minus", -1); schritt("plus", 1) }
+                }
             }
         }
+        .sensoryFeedback(.selection, trigger: timer.minuten)
+    }
+    private func schritt(_ symbol: String, _ richtung: Int) -> some View {
+        Button { timer.schritt(richtung) } label: {
+            Image(systemName: symbol).font(.subheadline.weight(.semibold)).foregroundStyle(Tone.moss)
+                .frame(maxWidth: breit ? 44 : .infinity, minHeight: 38).background(Tone.mossSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain).buttonRepeatBehavior(.enabled).accessibilityLabel(richtung < 0 ? T("Less", "Weniger") : T("More", "Mehr"))
+    }
+}
+
+private struct TimerWahl: View {
+    @ObservedObject private var timer = TimerSteuerung.shared
+    let minuten: Int
+    var body: some View {
+        let an = timer.minuten == minuten
+        Button { withAnimation(.snappy) { timer.minuten = minuten } } label: {
+            Text("\(minuten)").font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(an ? Tone.onMoss : Tone.ink)
+                .frame(maxWidth: .infinity, minHeight: 40).background(an ? Tone.moss : Tone.sunken, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(PressStyle()).accessibilityLabel("\(minuten) min").accessibilityAddTraits(an ? .isSelected : [])
     }
 }
 
 /// Dieselben Timer wie über Siri: ein einmaliger Wecker auf dem Armband.
 private struct TimerSeite: View {
-    @State private var minuten = 10
-    @State private var laeuft = false
-    @State private var meldung: String?
-    @State private var stand = 0
+    @ObservedObject private var timer = TimerSteuerung.shared
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 15)) { _ in
-            Card {
-                Eyebrow(T("Running", "Läuft"))
-                let liste = FitbitTimer.laufend
-                if liste.isEmpty { Text(T("No timer.", "Kein Timer.")).font(.subheadline).foregroundStyle(Tone.ink2).padding(.top, 8) }
-                ForEach(liste, id: \.id) { e in
-                    HStack(alignment: .firstTextBaseline) {
-                        KachelZahl(zahl: "\(max(1, Int((e.faellig.timeIntervalSinceNow / 60).rounded(.up))))", einheit: "min")
-                        Spacer()
-                        Text(T("Buzzes at ", "Vibriert um ") + uhrzeit(e.faellig)).font(.footnote).monospacedDigit().foregroundStyle(Tone.ink2)
+            let liste = FitbitTimer.laufend
+            if !liste.isEmpty {
+                Card {
+                    Eyebrow(T("Running", "Läuft"))
+                    ForEach(liste, id: \.id) { e in
+                        let zeit = TimerSteuerung.text(TimerSteuerung.rest(e))
+                        HStack(alignment: .firstTextBaseline) {
+                            KachelZahl(zahl: zeit.zahl, einheit: zeit.einheit)
+                            Spacer()
+                            Text(T("Buzzes at ", "Vibriert um ") + uhrzeit(e.faellig)).font(.footnote).monospacedDigit().foregroundStyle(Tone.ink2)
+                        }
+                        .padding(.top, 8)
                     }
-                    .padding(.top, 8)
-                }
-                if !liste.isEmpty {
-                    Button(T("Delete timers", "Timer löschen"), role: .destructive) { senden { await FitbitTimer.allesLoeschen() } }
-                        .font(.footnote.weight(.semibold)).foregroundStyle(Tone.signal).padding(.top, 14).disabled(laeuft)
+                    Button(T("Delete timers", "Timer löschen"), role: .destructive) { timer.loeschen() }
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Tone.signal).padding(.top, 14).disabled(timer.sendet)
                 }
             }
         }
-        .id(stand)
         Card {
             Eyebrow(T("New timer", "Neuer Timer"))
-            HStack {
-                schritt("minus", -1)
-                KachelZahl(zahl: "\(minuten)", einheit: "min", groesse: 56).frame(maxWidth: .infinity)
-                schritt("plus", 1)
+            HStack(spacing: 0) {
+                rad(0...23, T("h", "Std."), T("Hours", "Stunden"), Binding(get: { timer.minuten / 60 }, set: { stellen($0, timer.minuten % 60) }))
+                rad(0...59, "Min.", T("Minutes", "Minuten"), Binding(get: { timer.minuten % 60 }, set: { stellen(timer.minuten / 60, $0) }))
+            }
+            .frame(height: 130)
+            .background { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Tone.sunken).frame(height: 36) }
+            .padding(.top, 4)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                ForEach(TimerSteuerung.schnell, id: \.self) { TimerWahl(minuten: $0) }
             }
             .padding(.top, 10)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
-                ForEach([5, 10, 15, 20, 30, 45, 60, 90], id: \.self) { m in
-                    Button { minuten = m } label: {
-                        Text("\(m)").font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(minuten == m ? Tone.onMoss : Tone.ink)
-                            .frame(maxWidth: .infinity, minHeight: 40).background(minuten == m ? Tone.moss : Tone.sunken, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    }
-                    .buttonStyle(PressStyle()).accessibilityLabel("\(m) min")
-                }
-            }
-            .padding(.top, 14)
             HStack(spacing: 12) {
-                PillButton(title: T("Start on band", "Auf dem Armband starten"), symbol: "timer", prominent: true) { senden { await FitbitTimer.starten(minuten: minuten) } }
-                    .disabled(laeuft).opacity(laeuft ? 0.5 : 1)
-                if laeuft { ProgressView() }
+                PillButton(title: T("Start on band", "Auf dem Armband starten"), symbol: "timer", prominent: true) { timer.starten() }
+                    .disabled(timer.sendet || timer.minuten == 0).opacity(timer.sendet || timer.minuten == 0 ? 0.5 : 1)
+                if timer.sendet { ProgressView() }
             }
             .padding(.top, 16)
-            if let meldung { Text(meldung).font(.footnote).foregroundStyle(Tone.ink).padding(.top, 12) }
-            Text(T("Creates a one-time alarm on the band. It buzzes even if the iPhone is locked or far away.", "Stellt einen einmaligen Wecker auf dem Armband. Er vibriert auch, wenn das iPhone gesperrt oder weit weg ist."))
+            if let meldung = timer.meldung { Text(meldung).font(.footnote).foregroundStyle(Tone.ink).padding(.top, 12) }
+            Text(T("Creates a one-time alarm on the band. It buzzes even if the iPhone is locked or far away. The band only knows full minutes, so it can be up to 30 seconds off.",
+                   "Stellt einen einmaligen Wecker auf dem Armband. Er vibriert auch, wenn das iPhone gesperrt oder weit weg ist. Das Armband kennt nur volle Minuten, deshalb kann er bis zu 30 Sekunden abweichen."))
                 .font(.caption).foregroundStyle(Tone.ink2).padding(.top, 12)
         }
-        .sensoryFeedback(.selection, trigger: minuten)
+        .sensoryFeedback(.selection, trigger: timer.minuten)
+        .onAppear { timer.meldung = nil }
+        .onDisappear { if timer.minuten == 0 { timer.minuten = 1 }; timer.fehler = nil }
     }
-    private func senden(_ was: @escaping @MainActor () async -> String) {
-        guard !laeuft else { return }
-        laeuft = true; meldung = nil
-        Task { @MainActor in meldung = await was(); laeuft = false; stand += 1 }
-    }
-    private func schritt(_ symbol: String, _ um: Int) -> some View {
-        Button { minuten = min(1380, max(1, minuten + um)) } label: {
-            Image(systemName: symbol).font(.headline).foregroundStyle(Tone.moss).frame(width: 44, height: 44).background(Tone.mossSoft, in: Circle())
+    private func stellen(_ stunden: Int, _ minuten: Int) { timer.minuten = min(TimerSteuerung.hoechstens, stunden * 60 + minuten) }
+    private func rad(_ werte: ClosedRange<Int>, _ einheit: String, _ name: String, _ wert: Binding<Int>) -> some View {
+        HStack(spacing: 0) {
+            Picker(name, selection: wert) { ForEach(werte, id: \.self) { Text("\($0)").monospacedDigit().tag($0) } }
+                .pickerStyle(.wheel).labelsHidden().frame(width: 84, height: 130).clipped()
+            Text(einheit).font(.headline).foregroundStyle(Tone.ink).fixedSize()
         }
-        .buttonStyle(.plain).buttonRepeatBehavior(.enabled).accessibilityLabel(um < 0 ? T("Less", "Weniger") : T("More", "Mehr"))
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -1694,13 +1779,7 @@ private struct FlacheKachel: View {
             karte(letzte.map { gewichtText($0.kg) }, "kg") {
                 RundKnopf(symbol: "plus") { aktionen.wiegen.wrappedValue = true }.accessibilityLabel(T("Log weight", "Gewicht eintragen"))
             }
-        case .timer:
-            TimelineView(.periodic(from: .now, by: 15)) { _ in
-                let naechster = FitbitTimer.laufend.first
-                karte(naechster.map { "\(max(1, Int(($0.faellig.timeIntervalSinceNow / 60).rounded(.up))))" } ?? T("Off", "Aus"), naechster == nil ? "" : "min") {
-                    Text(naechster.map { uhrzeit($0.faellig) } ?? "").font(.caption).monospacedDigit().foregroundStyle(Tone.ink2)
-                }
-            }
+        case .timer: FlacherTimer()
         case .gym:
             TimelineView(.periodic(from: .now, by: 60)) { _ in
                 let tag = gewohnheiten.gymTag, fertig = tag?.uebungen.filter(\.erledigt).count ?? 0, alle = tag?.uebungen.count ?? 0
@@ -1859,6 +1938,46 @@ private struct FlacheKachel: View {
             }
             .frame(width: 56, height: 30).accessibilityHidden(true)
         }
+    }
+}
+
+/// Zeit antippen öffnet die Auswahl, der Knopf startet.
+private struct FlacherTimer: View {
+    @ObservedObject private var timer = TimerSteuerung.shared
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 15)) { _ in
+            let naechster = FitbitTimer.laufend.first
+            let zeit = TimerSteuerung.text(naechster.map(TimerSteuerung.rest) ?? timer.minuten)
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 5) {
+                        Image(systemName: Kachel.timer.symbol).font(.caption2).foregroundStyle(Kachel.timer.farbe)
+                        Text(naechster.map { T("until ", "bis ") + uhrzeit($0.faellig) } ?? Kachel.timer.kurz).font(.caption2.weight(.medium)).monospacedDigit().foregroundStyle(Tone.ink2)
+                    }
+                    .lineLimit(1).frame(height: 14)
+                    if naechster == nil {
+                        Menu {
+                            Picker(T("Time", "Zeit"), selection: $timer.minuten) {
+                                ForEach(Set(TimerSteuerung.schnell + [1, 3, timer.minuten]).sorted(), id: \.self) { m in Text("\(m) min").tag(m) }
+                            }
+                        } label: {
+                            HStack(spacing: 4) { zahl(zeit); Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Tone.ink2) }.contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).accessibilityLabel(T("Choose time", "Zeit wählen")).accessibilityValue("\(timer.minuten) min")
+                    } else { zahl(zeit) }
+                }
+                Spacer(minLength: 0)
+                TimerKnopf(laeuft: naechster != nil)
+            }
+            .modifier(FlacherRahmen(getrennt: true))
+        }
+    }
+    private func zahl(_ zeit: (zahl: String, einheit: String)) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 3) {
+            Text(zeit.zahl).font(.figure(26)).monospacedDigit().foregroundStyle(Tone.ink)
+            Text(zeit.einheit).font(.system(size: 11)).foregroundStyle(Tone.ink2)
+        }
+        .lineLimit(1).fixedSize()
     }
 }
 

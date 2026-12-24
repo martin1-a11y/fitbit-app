@@ -164,9 +164,6 @@ final class Neu: XCTestCase {
     func test2Oeffnen() {
         start("timer:flach|gym:flach|letztes:flach|schlafqualitaet:flach|form:flach|wochenschritte:flach")
         func auf(_ n: String, _ bild: String) { app.buttons.matching(NSPredicate(format: "label CONTAINS %@", n)).firstMatch.tap(); sleep(3); foto(bild) }
-        auf("Timer", "r1-timer"); app.buttons["20 min"].firstMatch.tap(); app.buttons["Mehr"].firstMatch.tap(); app.buttons["Auf dem Armband starten"].firstMatch.tap(); sleep(3); foto("r2-timer")
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Vorschau-Modus'")).firstMatch.exists)
-        app.navigationBars.buttons.element(boundBy: 0).tap(); sleep(2)
         auf("Zuletzt", "r3-training"); XCTAssertTrue(app.buttons["Bearbeiten"].exists); app.navigationBars.buttons.element(boundBy: 0).tap(); sleep(2)
         auf("Qualität", "r4-qualitaet"); app.navigationBars.buttons.element(boundBy: 0).tap(); sleep(2)
     }
@@ -178,6 +175,31 @@ final class Neu: XCTestCase {
             let vorher = h.value as? String; h.tap(); sleep(1); foto("u2-" + g)
             XCTAssertNotEqual(app.buttons.matching(NSPredicate(format: "value IN {'Offen', 'Erledigt'}")).firstMatch.value as? String, vorher)
             XCTAssertTrue(app.staticTexts["Heute"].exists || app.navigationBars["Heute"].exists)
+        }
+    }
+    func hinweis(_ bild: String) {
+        // Im Vorschau-Modus wird nichts gesendet, der Hinweis muss trotzdem kommen
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 6), bild); foto(bild); if app.alerts.firstMatch.exists { app.alerts.buttons["OK"].tap() }; sleep(1)
+    }
+    func test4Timer() {
+        start("timer:flach|akku:flach|gewicht:klein"); foto("w1-flach")
+        app.buttons["Zeit wählen"].firstMatch.tap(); sleep(1); foto("w2-menue"); app.buttons["20 min"].firstMatch.tap(); sleep(1); XCTAssertEqual(app.buttons["Zeit wählen"].firstMatch.value as? String, "20 min")
+        app.buttons["Timer starten"].firstMatch.tap(); hinweis("w3-gestartet")
+        start("timer:klein"); foto("w4-klein"); XCTAssertTrue(app.staticTexts["20"].firstMatch.exists, "Zeit nicht gemerkt")
+        app.buttons["Mehr"].firstMatch.tap(); sleep(1); XCTAssertTrue(app.staticTexts["25"].firstMatch.exists); app.buttons["Weniger"].firstMatch.tap(); sleep(1)
+        app.buttons["Timer starten"].firstMatch.tap(); hinweis("w5-klein")
+        start("timer:breit"); app.buttons["15 min"].firstMatch.tap(); sleep(1); foto("w6-breit"); XCTAssertTrue(app.buttons["15 min"].firstMatch.isSelected)
+        app.staticTexts["FITBIT-TIMER"].firstMatch.exists ? app.staticTexts["FITBIT-TIMER"].firstMatch.tap() : app.staticTexts["Fitbit-Timer"].firstMatch.tap(); sleep(3); foto("w7-seite")
+        app.pickerWheels.element(boundBy: 0).adjust(toPickerWheelValue: "1"); app.pickerWheels.element(boundBy: 1).adjust(toPickerWheelValue: "25"); sleep(1); foto("w8-raeder")
+        app.buttons["Auf dem Armband starten"].firstMatch.tap(); sleep(3); foto("w9-gesendet")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Vorschau-Modus'")).firstMatch.exists)
+        app.navigationBars.buttons.element(boundBy: 0).tap(); sleep(2); foto("w10-zurueck"); XCTAssertTrue(app.staticTexts["1:25"].firstMatch.exists)
+    }
+    func test5Laeuft() {
+        // Eingetragener Timer von eben, als liefe er: nur die Anzeige
+        for g in ["flach", "klein", "breit"] {
+            app.launchArguments = ["--preview", "--laeuft", "--tab", "0", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-fitbitTimer.startseite", "timer:" + g]
+            app.launch(); sleep(4); foto("x-" + g); XCTAssertTrue(app.buttons["Timer löschen"].firstMatch.exists)
         }
     }
 }

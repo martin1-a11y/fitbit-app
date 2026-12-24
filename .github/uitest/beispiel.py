@@ -8,3 +8,7 @@ for alt, neu in [
     assert s.count(alt) == 1, alt
     s = s.replace(alt, neu)
 open(f, "w").write(s)
+f = "App/FitbitTimer.swift"; s = open(f).read(); a = "    static var laufend: [FitbitTimerEintrag] {\n"
+assert s.count(a) == 1
+s = s.replace(a, a + '        if CommandLine.arguments.contains("--laeuft") { return [FitbitTimerEintrag(id: 1, faellig: Date().addingTimeInterval(700), hour: 0, minute: 0)] }\n        return echte\n    }\n    static var echte: [FitbitTimerEintrag] {\n')
+open(f, "w").write(s)
