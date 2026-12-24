@@ -1,4 +1,4 @@
-// Version 1 · Trainings von Google Health und die Seite zu einem Training: Zusatz zu Pebble (Stand ac1b90f)
+// Version 2 · Trainings von Google Health und die Seite zu einem Training: Zusatz zu Pebble (Stand ac1b90f)
 //
 // Google erkennt Trainings selbst oder man trägt sie dort ein. Beides landet hier unter „Einheiten“ (WorkoutEntry), getrennt von Gym und Habits.
 // - Googles Rohdaten liegen in Verlaufsdaten.trainings, die Einheit selbst in Pebbles Daten. Der Vergleich beider zeigt, was der Nutzer
@@ -190,6 +190,91 @@ struct TrainingsZeile: View {
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel(T("View session: ", "Training ansehen: ") + Sprache.wort(einheit.activity) + ", " + dauerText(einheit.minutes * 60))
+    }
+}
+
+/// Training → Einheiten, ersetzt Pebbles Liste: nach Wochen gegliedert, links der Tag.
+struct SessionsList: View {
+    @EnvironmentObject private var library: AppStore
+
+    private struct Woche: Identifiable {
+        let start: Date
+        /// Neueste zuerst. `neuerTag` = erste Einheit dieses Tages, nur dort steht das Datum.
+        let zeilen: [(einheit: WorkoutEntry, neuerTag: Bool)]
+        var id: Date { start }
+        var titel: String {
+            let diese = HabitDatum.wochenAnfang(Date())
+            if start == diese { return T("This week", "Diese Woche") }
+            if start == HabitDatum.plus(-7, diese) { return T("Last week", "Letzte Woche") }
+            let ende = HabitDatum.plus(6, start)
+            let jahr = !Calendar.current.isDate(ende, equalTo: Date(), toGranularity: .year)
+            let tag = Date.FormatStyle.dateTime.day().month(.abbreviated)
+            return datumText(start, tag) + " – " + datumText(ende, jahr ? tag.year() : tag)
+        }
+        var summe: String { "\(zeilen.count)× · " + dauerText(zeilen.map(\.einheit.minutes).reduce(0, +) * 60) }
+    }
+    private var wochen: [Woche] {
+        Dictionary(grouping: library.data.workouts) { HabitDatum.wochenAnfang($0.date) }.map { start, liste in
+            var letzter: Date?
+            return Woche(start: start, zeilen: liste.sorted { $0.date > $1.date }.map { e in
+                let tag = Calendar.current.startOfDay(for: e.date)
+                defer { letzter = tag }
+                return (e, tag != letzter)
+            })
+        }
+        .sorted { $0.start > $1.start }
+    }
+
+    var body: some View {
+        List {
+            ForEach(wochen) { woche in
+                Section {
+                    ForEach(woche.zeilen, id: \.einheit.id) { z in
+                        NavigationLink { TrainingSeite(id: z.einheit.id) } label: { zeile(z.einheit, z.neuerTag) }
+                            .swipeActions { Button(T("Delete", "Löschen"), role: .destructive) { library.change { $0.workouts.removeAll { $0.id == z.einheit.id } } } }
+                    }
+                    .listRowBackground(Tone.surface)
+                } header: {
+                    HStack {
+                        Text(woche.titel).font(.subheadline.weight(.semibold)).foregroundStyle(Tone.ink)
+                        Spacer()
+                        Text(woche.summe).font(.caption).monospacedDigit().foregroundStyle(Tone.ink2)
+                    }
+                    .textCase(nil)
+                }
+            }
+        }
+        .surfaceRows()
+        .overlay {
+            if library.data.workouts.isEmpty {
+                ContentUnavailableView(T("No sessions", "Keine Einheiten"), systemImage: "figure.run",
+                                       description: Text(T("Start or log a session from Today.", "Starte oder trag eine Einheit unter „Heute“ ein.")))
+            }
+        }
+        .navigationTitle(T("Sessions", "Einheiten"))
+    }
+
+    private func zeile(_ e: WorkoutEntry, _ neuerTag: Bool) -> some View {
+        HStack(spacing: 12) {
+            VStack(spacing: 0) {
+                if neuerTag {
+                    Text(datumText(e.date, .dateTime.weekday(.abbreviated))).font(.caption2.weight(.medium)).foregroundStyle(Calendar.current.isDateInToday(e.date) ? Tone.moss : Tone.ink2)
+                    Text(datumText(e.date, .dateTime.day())).font(.figure(22)).monospacedDigit().foregroundStyle(Tone.ink)
+                }
+            }
+            .frame(width: 32)
+            Image(systemName: Trainingsart.symbol(e.activity)).font(.footnote).foregroundStyle(Tone.moss).frame(width: 34, height: 34).background(Tone.mossSoft, in: Circle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Sprache.wort(e.activity)).font(.body.weight(.medium)).foregroundStyle(Tone.ink)
+                Text("\(uhrzeit(e.date))–\(uhrzeit(e.ende)) · \(dauerText(e.minutes * 60))").font(.caption).monospacedDigit().foregroundStyle(Tone.ink2)
+            }
+            .lineLimit(1).minimumScaleFactor(0.8)
+            Spacer(minLength: 4)
+            if let last = e.load { Text("\(Int(last))").font(.figure(20)).monospacedDigit().foregroundStyle(Tone.ink) }
+            else { Text(T("Rate", "Bewerten")).font(.caption.weight(.semibold)).foregroundStyle(Tone.moss) }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(tagName(e.date) + ", " + Sprache.wort(e.activity) + ", " + dauerText(e.minutes * 60))
     }
 }
 
@@ -461,4 +546,4 @@ private struct TrainingspulsDiagramm: View {
         .accessibilityLabel(T("Heart rate during the session", "Puls während des Trainings"))
     }
 }
-// Ende Version 1
+// Ende Version 2

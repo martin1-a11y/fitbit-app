@@ -1,4 +1,4 @@
-// Version 7 · Tagesansicht für Schlaf (Phasen der Nacht) und Puls (Kurve über den Tag): Zusatz zu Pebble (Stand ac1b90f)
+// Version 8 · Tagesansicht für Schlaf (Phasen der Nacht) und Puls (Kurve über den Tag): Zusatz zu Pebble (Stand ac1b90f)
 //
 // Pebble speichert je Tag nur eine Zahl. Hier liegt der Verlauf in einer eigenen Datei „tagesverlauf.json“, damit an
 // Pebbles Daten nichts kaputtgehen kann. Woher die Werte kommen:
@@ -124,9 +124,9 @@ struct Schlafnacht {
         let wach = (kurz + abschnitte.filter { $0.phase == .wach && $0.dauer <= 300 }).filter { $0.start >= von && $0.ende <= bis }
         return FitnessMath.mergedDuration(wach.map { DateInterval(start: $0.start, end: $0.ende) })
     }
-    /// Googles „fester Schlaf“ lässt sich daraus NICHT ableiten: In einer verglichenen Nacht lag Tief + REM
-    /// deutlich über Googles Wert. Darum steht auf der Karte „ca.“ (Name wie bei Google auf Wunsch).
-    var tiefUndRem: TimeInterval { dauer(.tief) + dauer(.rem) }
+    /// Googles „fester Schlaf“, geschätzt. Google zählt Phasen mit niedrigem, gleichmäßigem Puls und gibt den Wert nicht weiter.
+    /// In den zwei verglichenen Nächten waren das 57 und 60 % von Tief + REM, daher der feste Anteil und das „ca.“ auf der Karte.
+    var festGeschaetzt: TimeInterval { (dauer(.tief) + dauer(.rem)) * 0.59 }
     var bisTiefOderRem: TimeInterval? {
         abschnitte.filter { $0.phase == .tief || $0.phase == .rem }.map(\.start).min()?.timeIntervalSince(start)
     }
@@ -326,7 +326,7 @@ final class Tagesverlauf: ObservableObject {
 
 // MARK: - Kleinkram
 
-private func datumText(_ datum: Date, _ stil: Date.FormatStyle) -> String { datum.formatted(stil.locale(Sprache.locale)) }
+func datumText(_ datum: Date, _ stil: Date.FormatStyle) -> String { datum.formatted(stil.locale(Sprache.locale)) }
 func uhrzeit(_ datum: Date) -> String {
     let c = Calendar.current.dateComponents([.hour, .minute], from: datum)
     return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
@@ -416,7 +416,7 @@ struct Schlafdiagramm: View {
     let nacht: Schlafnacht
     var gewaehlt: Schlafabschnitt?
     var beschriftet = true
-    /// Nur die Namen der Zeilen links, ohne Uhrzeiten und Linien (große Kachel auf „Heute“).
+    /// Namen der Zeilen links. Nur in der großen Kachel auf „Heute“, auf den Seiten wird es damit zu eng (Wunsch des Nutzers).
     var namen = false
 
     /// Mit Google-Daten liegt zwischen „Wach“ und „REM“ eine eigene Zeile „Unruhe“, wie in Google Health.
@@ -464,8 +464,10 @@ struct Schlafdiagramm: View {
         .chartXScale(domain: nacht.start...nacht.ende)
         .chartYScale(domain: -0.5...(mitUnruhe ? 4.5 : 3.5))
         .chartYAxis {
-            if beschriftet || namen {
-                AxisMarks(position: .leading, values: beschriftet ? zeilen.map { $0.wert - 0.5 }.filter { $0 > 0 } : []) { _ in AxisGridLine().foregroundStyle(Tone.hairline) }
+            if beschriftet {
+                AxisMarks(position: .leading, values: zeilen.map { $0.wert - 0.5 }.filter { $0 > 0 }) { _ in AxisGridLine().foregroundStyle(Tone.hairline) }
+            }
+            if namen {
                 AxisMarks(position: .leading, values: zeilen.map(\.wert)) { wert in
                     AxisValueLabel(collisionResolution: .disabled) {
                         if let v = wert.as(Double.self), let p = zeilen.first(where: { $0.wert == v }) {
@@ -546,27 +548,30 @@ struct SchlafTagAnsicht<Wahl: View>: View {
     private func abstand(_ a: Schlafabschnitt, _ zeit: Date) -> TimeInterval { max(a.start.timeIntervalSince(zeit), zeit.timeIntervalSince(a.ende), 0) }
 
     /// Google nennt die Zielbereiche nirgends (sie hängen auch von Alter und Schlafdauer ab). Skala und gestrichelte Bereiche sind
-    /// an den Balken der Google-Health-App abgemessen, also ungefähr.
+    /// an den Balken der Google-Health-App abgemessen, also ungefähr. Bei „Fester Schlaf“ und „Unruhe“ wachsen sie dort mit der
+    /// Schlafdauer (in beiden verglichenen Nächten dieselben Anteile), bei „Unterbrechungen“ ist die Minutenzahl angenommen.
     private func qualitaet(_ nacht: Schlafnacht) -> some View {
         let wach = nacht.unterbrechungen
         let wachSumme: TimeInterval = wach.reduce(0, +)
-        let anteil: Double = nacht.tiefUndRem / max(nacht.imBett, 1) * 100
+        let schlaf: Double = max(nacht.geschlafen / 60, 1)
+        let fest: Double = nacht.festGeschaetzt / 60, festZiel: Double = schlaf * 0.257
+        let unruheZiel: Double = schlaf * 0.0433
         return Card {
             Eyebrow(T("Sleep quality", "Schlafqualität"))
             VStack(spacing: 14) {
                 if let bis = nacht.bisTiefOderRem {
                     balken(T("Time to sound sleep", "Zeit bis zum festen Schlaf"), T("approx. ", "ca. ") + dauerText(bis), bis / 60, ziel: 0...26, skala: 100, gut: bis / 60 <= 26)
                 }
-                balken(T("Sound sleep", "Fester Schlaf"), T("approx. ", "ca. ") + dauerText(nacht.tiefUndRem), anteil, ziel: 30...50, skala: 100, gut: anteil.rounded() >= 30, sonst: T("Low", "Niedrig"))
+                balken(T("Sound sleep", "Fester Schlaf"), T("approx. ", "ca. ") + dauerText(nacht.festGeschaetzt), fest, ziel: festZiel...(festZiel * 2), skala: festZiel * 2, gut: fest >= festZiel, sonst: T("Low", "Niedrig"))
                 if let unruhe = nacht.unruhe {
-                    balken(T("Restlessness", "Unruhe"), dauerText(unruhe), unruhe / 60, ziel: 0...17, skala: 55, gut: unruhe / 60 <= 17)
+                    balken(T("Restlessness", "Unruhe"), dauerText(unruhe), unruhe / 60, ziel: 0...unruheZiel, skala: schlaf * 0.144, gut: unruhe / 60 <= unruheZiel)
                 }
+                balken(T("Interruptions", "Unterbrechungen"), dauerText(wachSumme), wachSumme / 60, ziel: 0...30, skala: 60, gut: wachSumme / 60 <= 30)
                 balken(T("Full awakenings", "Vollständiges Aufwachen"), "\(wach.count)×", Double(wach.count), ziel: 0...2, skala: 10, gut: wach.count < 2)
-                balken(T("Interruptions", "Unterbrechungen"), dauerText(wachSumme), wachSumme / 60, ziel: nil, skala: 60, gut: wach.count < 2)
             }
             .padding(.top, 14)
-            Text(T("Dashed: approximate target range from Google Health. Sound sleep is estimated from deep + REM, because Google doesn’t share its own value. The number there differs.",
-                   "Gestrichelt: ungefährer Zielbereich aus Google Health. Fester Schlaf ist aus Tief + REM geschätzt, weil Google den eigenen Wert nicht weitergibt. Dort steht eine andere Zahl.")
+            Text(T("Dashed: approximate target range from Google Health. Google doesn’t share its value for sound sleep, so it is estimated here and can differ by some minutes.",
+                   "Gestrichelt: ungefährer Zielbereich aus Google Health. Den Wert für festen Schlaf gibt Google nicht weiter, er ist hier geschätzt und kann abweichen.")
                  + (nacht.unruhe == nil ? T(" Apple Health does not contain restlessness.", " „Unruhe“ gibt es in Apple Health nicht.") : ""))
                 .font(.caption).foregroundStyle(Tone.ink2).padding(.top, 14)
         }
@@ -795,4 +800,4 @@ struct PulsTagAnsicht: View {
         punkte.min { abs($0.zeit.timeIntervalSince(zeit)) < abs($1.zeit.timeIntervalSince(zeit)) }
     }
 }
-// Ende Version 7
+// Ende Version 8

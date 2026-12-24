@@ -1,5 +1,5 @@
 #!/bin/sh
-# Version 14 · Baut unsere Zusätze in Pebble ein (wird von GitHub Actions aufgerufen, siehe
+# Version 15 · Baut unsere Zusätze in Pebble ein (wird von GitHub Actions aufgerufen, siehe
 # .github/workflows/bauen.yml). Aufruf:  sh bau/einbauen.sh <Pebble-Ordner>
 # Pebble muss auf dem festen Stand ac1b90f stehen – die Änderungen unten passen genau dazu.
 set -eu
@@ -71,9 +71,8 @@ titel App/UI/BandScreen.swift "Shortcuts & Siri" large
 perl -0pi -e 's/(struct TrainingTrendView: View \{\n)/$1    var einheitenTitel: ToolbarTitleDisplayMode = .large\n/ or die "TrainingTrendView: kein Treffer\n";
   s/NavigationLink \{ SessionsList\(\) \}/NavigationLink { SessionsList().toolbarTitleDisplayMode(einheitenTitel) }/ or die "SessionsList: kein Treffer\n"' App/UI/TrendsScreen.swift
 
-# Trainings (Training.swift): „Einheiten“ öffnet die Seite des Trainings, im Eintragen-Blatt lässt sich auch das Ende genau stellen
-perl -0pi -e 's/Button \{ editing = workout \} label: \{/NavigationLink { TrainingSeite(id: workout.id) } label: {/ or die "Einheiten: kein Treffer\n";
-  s/(Sprache\.wort\(workout\.source\)\)"\)\.font\(\.caption\)\.foregroundStyle\(Tone\.ink2\))/$1.lineLimit(1).minimumScaleFactor(0.8)/ or die "Einheiten, Zeile: kein Treffer\n"' App/UI/TrendsScreen.swift
+# Trainings (Training.swift): „Einheiten“ kommt von dort (nach Wochen), im Eintragen-Blatt lässt sich auch das Ende genau stellen
+perl -0pi -e 's/struct SessionsList: View \{.*?\n\}\n//s or die "Einheiten: kein Treffer\n"' App/UI/TrendsScreen.swift
 perl -0pi -e 's/(\n(\s*)DatePicker\(T\("Started", "Beginn"\), selection: \$entry\.date\))/$1\n$2DatePicker(T("Ended", "Ende"), selection: Binding(get: { entry.ende }, set: { entry.minutes = min(1440, max(1, (\$0.timeIntervalSince(entry.date) \/ 60).rounded())) }), in: entry.date.addingTimeInterval(60)...entry.date.addingTimeInterval(86400))/ or die "Ende: kein Treffer\n"' App/UI/SessionScreen.swift
 
 # Zeilen wie „Einheiten“ reagierten nur auf Text und Pfeil, nicht auf die leere Mitte: ganze Fläche antippbar machen
@@ -100,4 +99,4 @@ perl -0pi -e 's#(</dict></plist>)#<key>com.apple.security.application-groups</ke
 grep -q 'group.de.fitbittimer.app' App/Pebble.entitlements || halt "App Group ließ sich nicht eintragen."
 
 echo "Zusätze eingebaut."
-# Ende Version 14
+# Ende Version 15
