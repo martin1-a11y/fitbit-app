@@ -13,6 +13,15 @@
       "tintColor": "#3478F6",
       "versions": [
         {
+          "version": "1.1.118",
+          "buildVersion": "118",
+          "date": "2026-12-24T22:18:38Z",
+          "localizedDescription": "Build 118",
+          "downloadURL": "https://github.com/martin1-a11y/fitbit-app/releases/download/build-118/Fitbit-App.ipa",
+          "size": 2638851,
+          "minOSVersion": "18.0"
+        },
+        {
           "version": "1.1.116",
           "buildVersion": "116",
           "date": "2026-12-24T17:26:01Z",
@@ -28,15 +37,6 @@
           "localizedDescription": "Build 107",
           "downloadURL": "https://github.com/martin1-a11y/fitbit-app/releases/download/build-107/Fitbit-App.ipa",
           "size": 2585227,
-          "minOSVersion": "18.0"
-        },
-        {
-          "version": "1.1.101",
-          "buildVersion": "101",
-          "date": "2026-12-24T11:04:39Z",
-          "localizedDescription": "Build 101",
-          "downloadURL": "https://github.com/martin1-a11y/fitbit-app/releases/download/build-101/Fitbit-App.ipa",
-          "size": 2379833,
           "minOSVersion": "18.0"
         }
       ],
