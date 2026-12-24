@@ -120,7 +120,7 @@ final class Schmal: XCTestCase {
         XCTAssertEqual(griff("Gewicht").value as? String, "Klein")
         for soll in ["Breit", "Flach", "Klein"] { griff("Gewicht").tap(); sleep(1); XCTAssertEqual(griff("Gewicht").value as? String, soll) }
         func zug(_ n: String, _ dx: CGFloat, _ dy: CGFloat, _ soll: String) { let c = griff(n).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)); c.press(forDuration: 0.05, thenDragTo: c.withOffset(CGVector(dx: dx, dy: dy))); sleep(1); XCTAssertEqual(griff(n).value as? String, soll, "\(n) \(dx) \(dy)") }
-        zug("Akku", 0, -70, "Flach"); foto("k6-flach"); zug("Akku", 0, 60, "Klein"); zug("Akku", 90, 0, "Breit"); zug("Akku", -90, 0, "Klein"); zug("Akku", 0, -70, "Flach")
+        zug("Akku", 0, -70, "Flach"); foto("k6-flach"); zug("Akku", 0, 60, "Klein"); zug("Akku", app.frame.maxX - griff("Akku").frame.midX - 2, 0, "Breit"); zug("Akku", -90, 0, "Klein"); zug("Akku", 0, -70, "Flach")
         // Lücke unter der flachen Kachel: Puls von unten hineinziehen
         XCTAssertGreaterThan(griff("Puls").frame.minY, griff("Schlaf").frame.minY); foto("k7-vorher")
         let o = app.coordinate(withNormalizedOffset: .zero), p = griff("Puls").frame, z = griff("Akku").frame

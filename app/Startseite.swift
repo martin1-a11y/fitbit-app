@@ -431,14 +431,16 @@ private struct Groessengriff: View {
 
     private func weiter() { aendern(groesse == .klein ? .breit : groesse == .breit ? .flach : .klein) }
     /// Nach der ersten Stufe braucht die nächste mehr Weg, sonst springt ein langer Zug gleich zwei Stufen.
-    private func ziehen(_ weg: CGSize) {
+    /// `platz`: so weit kommt der Finger nach rechts noch. In der rechten Spalte ist gleich der Bildschirmrand, da reicht weniger.
+    private func ziehen(_ weg: CGSize, platz: CGFloat) {
         let x = weg.width - basis.width, y = weg.height - basis.height
         let weitX: CGFloat = geaendert ? 110 : 40, weitY: CGFloat = geaendert ? 80 : 30
+        let rechts = geaendert ? weitX : min(weitX, max(8, platz * 0.6))
         let neu: Kachelgroesse
         switch groesse {
-        case .flach where x > weitX && x > y: neu = .breit
+        case .flach where x > rechts && x > abs(y): neu = .breit
         case .flach where y > weitY: neu = .klein
-        case .klein where x > weitX: neu = .breit
+        case .klein where x > rechts && x > abs(y): neu = .breit
         case .klein where y < -weitY: neu = .flach
         case .breit where x < -weitX: neu = .klein
         default: return
@@ -453,7 +455,7 @@ private struct Groessengriff: View {
             // Ab dem ersten Punkt, sonst nimmt sich die Seite das Ziehen nach unten zum Scrollen
             .highPriorityGesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                    .onChanged { ziehen($0.translation) }
+                    .onChanged { ziehen($0.translation, platz: UIScreen.main.bounds.width - $0.startLocation.x) }
                     .onEnded { zug in
                         if !geaendert, abs(zug.translation.width) < 10, abs(zug.translation.height) < 10 { weiter() }
                         basis = .zero; geaendert = false
