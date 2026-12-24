@@ -57,6 +57,7 @@ Antworten, Commit-Nachrichten und Code-Kommentare auf Deutsch.
   (wach über 5 Minuten). Googles „Fester Schlaf“ sind Phasen mit niedrigem, gleichmäßigem Puls, der Wert kommt nicht über die Schnittstelle. Geschätzt
   als fester Anteil (59 %) von Tief + REM, abgeglichen an nur zwei Nächten. Schickt der Nutzer weitere Google-Screenshots, den Anteil nachstellen
   (Werte selbst nicht ins Repo). Zielbereiche von „Fester Schlaf“ und „Unruhe“ wachsen mit der Schlafdauer.
+- Kleine Änderungen (Texte, Abstände, Reihenfolge) nur probebauen und hochladen, Bedientests im Simulator nur bei neuen Funktionen und Umbauten.
 - Namen der Schlafphasen links im Diagramm nur in der großen Kachel auf „Heute“, nicht auf den Seiten (Wunsch des Nutzers).
 - **Direkt von Google Health** über die [Google Health API](https://developers.google.com/health) (seit Dezember 2026, läuft beim Nutzer):
   eigenes Google-Cloud-Projekt des Nutzers, bis 100 Nutzer ohne Prüfung. Im Status „Testing“ verfällt die Anmeldung nach 7 Tagen, veröffentlicht nicht.

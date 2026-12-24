@@ -1645,8 +1645,8 @@ private struct SchmaleKachel: View {
         case .timer:
             TimelineView(.periodic(from: .now, by: 15)) { _ in
                 let naechster = FitbitTimer.laufend.first
-                karte(naechster.map { "\(max(1, Int(($0.faellig.timeIntervalSinceNow / 60).rounded(.up))))" }, "min") {
-                    Text(naechster.map { uhrzeit($0.faellig) } ?? T("Off", "Aus")).font(.caption).monospacedDigit().foregroundStyle(Tone.ink2)
+                karte(naechster.map { "\(max(1, Int(($0.faellig.timeIntervalSinceNow / 60).rounded(.up))))" } ?? T("Off", "Aus"), naechster == nil ? "" : "min") {
+                    Text(naechster.map { uhrzeit($0.faellig) } ?? "").font(.caption).monospacedDigit().foregroundStyle(Tone.ink2)
                 }
             }
         case .gym:
