@@ -1,0 +1,38 @@
+{
+  "name": "Fitbit-App",
+  "identifier": "de.fitbittimer.quelle",
+  "sourceURL": "https://raw.githubusercontent.com/martin1-a11y/fitbit-app/main/altstore.json",
+  "apps": [
+    {
+      "name": "Pebble",
+      "bundleIdentifier": "de.fitbittimer.app",
+      "developerName": "privat",
+      "subtitle": "Fitbit Air: Timer, Gym, Habits",
+      "localizedDescription": "Pebble (github.com/medpar/pebble) mit Fitbit-Timer, Gym-Tab und Habit-Tracker.",
+      "iconURL": "https://raw.githubusercontent.com/medpar/pebble/ac1b90fc08f923efe0d5f2d3621119f7835fea35/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+      "tintColor": "#3478F6",
+      "versions": [
+        {
+          "version": "1.1.101",
+          "buildVersion": "101",
+          "date": "2026-12-24T11:04:39Z",
+          "localizedDescription": "Build 101",
+          "downloadURL": "https://github.com/martin1-a11y/fitbit-app/releases/download/build-101/Fitbit-App.ipa",
+          "size": 2379833,
+          "minOSVersion": "18.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [
+          "com.apple.developer.healthkit",
+          "com.apple.security.application-groups"
+        ],
+        "privacy": {
+          "NSBluetoothAlwaysUsageDescription": "Pebble verbindet sich mit deinem Fitbit Air, um Wecker zu stellen, Schritte zu lesen und es vibrieren zu lassen.",
+          "NSHealthShareUsageDescription": "Pebble liest Schritte, Schlaf, Ruhepuls, HRV, Trainings und dein Alter, um Trends zu zeigen."
+        }
+      }
+    }
+  ],
+  "news": []
+}
