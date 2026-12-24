@@ -1,0 +1,464 @@
+// Version 1 · Trainings von Google Health und die Seite zu einem Training: Zusatz zu Pebble (Stand ac1b90f)
+//
+// Google erkennt Trainings selbst oder man trägt sie dort ein. Beides landet hier unter „Einheiten“ (WorkoutEntry), getrennt von Gym und Habits.
+// - Googles Rohdaten liegen in Verlaufsdaten.trainings, die Einheit selbst in Pebbles Daten. Der Vergleich beider zeigt, was der Nutzer
+//   geändert oder gelöscht hat. Das bleibt bei jedem neuen Abruf so.
+// - Selbst gestartete Einheiten gewinnen: Hat Google dasselbe Training erkannt, entsteht keine zweite Einheit.
+// - Gehen wird nur auf Wunsch übernommen (Armband → Google Health).
+
+import Charts
+import CryptoKit
+import SwiftUI
+
+// MARK: - Daten
+
+struct GoogleTraining: Codable, Equatable {
+    let id: String
+    var start: Date
+    var ende: Date
+    /// Googles Art, z. B. STRENGTH_TRAINING
+    var art: String
+    var kcal: Double?
+    var schnitt: Int?
+    var meter: Double?
+    var schritte: Int?
+    var zonenminuten: Int?
+    /// Sekunden in Leicht, Mittel, Intensiv, Höchstleistung
+    var zonen: [Double]?
+    /// Daraus ist eine Einheit entstanden. Fehlt sie später, hat der Nutzer sie gelöscht.
+    var uebernommen = false
+
+    /// Immer dieselbe Kennung für dasselbe Training, damit nichts doppelt ankommt.
+    var uuid: UUID {
+        let h = Array(SHA256.hash(data: Data(("google-training:" + id).utf8)))
+        return UUID(uuid: (h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8], h[9], h[10], h[11], h[12], h[13], h[14], h[15]))
+    }
+    var minuten: Double { max(1, (ende.timeIntervalSince(start) / 60).rounded()) }
+    var einheit: WorkoutEntry {
+        WorkoutEntry(id: uuid, date: start, activity: Trainingsart.name(art), minutes: minuten, effort: nil, note: "", source: "Google Health", averageHeartRate: schnitt)
+    }
+    func unveraendert(_ e: WorkoutEntry) -> Bool { abs(e.date.timeIntervalSince(start)) < 1 && abs(e.minutes - minuten) < 0.01 && e.activity == Trainingsart.name(art) }
+}
+
+extension WorkoutEntry {
+    var ende: Date { date.addingTimeInterval(minutes * 60) }
+    /// Dasselbe Training: überschneidet sich zu mehr als der Hälfte des kürzeren.
+    func gleich(_ start: Date, _ bis: Date) -> Bool {
+        let gemeinsam = min(ende, bis).timeIntervalSince(max(date, start))
+        return gemeinsam > 0.5 * min(minutes * 60, bis.timeIntervalSince(start))
+    }
+}
+
+enum Trainingsart {
+    /// So heißt die Einheit in Pebbles Daten (englisch, die Anzeige übersetzt Sprache.wort).
+    static func name(_ art: String) -> String {
+        switch art {
+        case "RUNNING", "TREADMILL", "TRAIL_RUN", "TRACK_RUN", "INCLINE_RUN", "STROLLER_RUN", "ULTRA_RUNNING": return "Run"
+        case "WALKING", "POWER_WALKING", "TREADMILL_WALK", "INCLINE_WALK", "STROLLER_WALK", "DOG_WALKING", "WALK_WITH_WEIGHTS": return "Walk"
+        case "BIKING", "OUTDOOR_BIKE", "MOUNTAIN_BIKE", "STATIONARY_BIKE", "ELECTRIC_BIKE", "SPINNING", "GRAVEL_BIKING", "TRACK_CYCLING": return "Ride"
+        case "STRENGTH_TRAINING", "FUNCTIONAL_STRENGTH_TRAINING", "WEIGHTLIFTING", "WEIGHTS", "WEIGHT_MACHINES", "FREE_WEIGHTS", "POWERLIFTING", "BODY_WEIGHT", "CALISTHENICS": return "Strength"
+        case "HIIT", "INTERVAL_WORKOUT", "TABATA_WORKOUT", "CROSSFIT": return "Intervals"
+        case "SWIMMING", "SWIMMING_POOL", "SWIMMING_OPEN_WATER": return "Swim"
+        case "HIKING": return "Hike"
+        case "WORKOUT", "SPORT", "ACTIVITY", "EXERCISE_CLASS", "EXERCISE_TYPE_UNSPECIFIED": return "Workout"
+        case "OTHER": return "Other"
+        case "ROWING_MACHINE": return "Rowing"
+        case "SOCCER", "FUTSAL": return "Soccer"
+        case _ where art.hasPrefix("YOGA"): return "Yoga"
+        default:
+            let text = art.replacingOccurrences(of: "_", with: " ").lowercased()
+            return text.prefix(1).uppercased() + text.dropFirst()
+        }
+    }
+    static func symbol(_ name: String) -> String {
+        switch name {
+        case "Run": return "figure.run"
+        case "Walk": return "figure.walk"
+        case "Ride": return "figure.outdoor.cycle"
+        case "Strength": return "figure.strengthtraining.traditional"
+        case "Intervals": return "figure.highintensity.intervaltraining"
+        case "Swim": return "figure.pool.swim"
+        case "Yoga": return "figure.yoga"
+        case "Hike": return "figure.hiking"
+        case "Rowing": return "figure.rower"
+        case "Elliptical": return "figure.elliptical"
+        case "Stairclimber": return "figure.stairs"
+        case "Dancing": return "figure.dance"
+        case "Boxing": return "figure.boxing"
+        case "Soccer": return "figure.soccer"
+        case "Basketball": return "figure.basketball"
+        case "Tennis": return "figure.tennis"
+        case "Climbing", "Bouldering", "Indoor climbing": return "figure.climbing"
+        default: return "figure.mixed.cardio"
+        }
+    }
+}
+
+// MARK: - Abgleich
+
+enum Trainingsabgleich {
+    static let gehenSchluessel = "fitbitTimer.gehenUebernehmen"
+    static var gehen: Bool { UserDefaults.standard.bool(forKey: gehenSchluessel) }
+
+    /// `neu` ist alles, was Google ab `ab` kennt.
+    static func abgleichen(neu: [GoogleTraining], bekannt: [GoogleTraining], einheiten: inout [WorkoutEntry], ab: Date, gehen: Bool) -> [GoogleTraining] {
+        let frueher = Dictionary(bekannt.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+        let kennungen = Set(neu.map(\.id))
+        func entbehrlich(_ e: WorkoutEntry, _ g: GoogleTraining) -> Bool { g.unveraendert(e) && e.effort == nil && e.note.isEmpty }
+        // Bei Google gelöscht: hier auch weg, außer der Nutzer hat etwas daran geändert
+        for alt in bekannt where alt.start >= ab && !kennungen.contains(alt.id) {
+            einheiten.removeAll { $0.id == alt.uuid && entbehrlich($0, alt) }
+        }
+        var ergebnis = bekannt.filter { $0.start < ab && !kennungen.contains($0.id) }
+        for var g in neu {
+            let kennung = g.uuid, alt = frueher[g.id]
+            let unerwuenscht = (!gehen && Trainingsart.name(g.art) == "Walk") || einheiten.contains { $0.source == "Manual" && $0.gleich(g.start, g.ende) }
+            g.uebernommen = true
+            if let i = einheiten.firstIndex(where: { $0.id == kennung }) {
+                if unerwuenscht, entbehrlich(einheiten[i], alt ?? g) {
+                    einheiten.remove(at: i); g.uebernommen = false
+                } else if let alt, alt.unveraendert(einheiten[i]) {
+                    // Nur bei Google geändert: folgen, eigene Bewertung und Notiz behalten
+                    let frisch = g.einheit
+                    einheiten[i].date = frisch.date; einheiten[i].minutes = frisch.minutes
+                    einheiten[i].activity = frisch.activity; einheiten[i].averageHeartRate = frisch.averageHeartRate
+                }
+            } else if alt?.uebernommen != true {
+                if unerwuenscht || !g.einheit.valid { g.uebernommen = false } else { einheiten.append(g.einheit) }
+            }
+            ergebnis.append(g)
+        }
+        return ergebnis.sorted { $0.start < $1.start }
+    }
+
+    /// Nach dem Umschalten von „Gehen“ die schon bekannten Trainings neu einsortieren.
+    static func neuEinsortieren() {
+        let library = Services.shared.library, alle = Tagesverlauf.shared.daten.trainings ?? []
+        guard !library.preview, !alle.isEmpty else { return }
+        var danach = alle
+        if library.change({ danach = abgleichen(neu: alle, bekannt: alle, einheiten: &$0.workouts, ab: .distantPast, gehen: gehen) }) {
+            Tagesverlauf.shared.aendern { $0.trainings = danach }
+        }
+    }
+}
+
+// MARK: - Genauer Puls eines Trainings
+
+struct Trainingspuls {
+    struct Punkt: Identifiable { let zeit: Date; let bpm: Double; let hoch: Double; let stueck: Int; var id: Date { zeit } }
+    var punkte: [Punkt] = []
+    /// Beginn von Mittel, Intensiv und Höchstleistung in bpm, von Google je Tag berechnet
+    var grenzen: [Double]?
+
+    var schnitt: Int? { punkte.isEmpty ? nil : Int((punkte.map(\.bpm).reduce(0, +) / Double(punkte.count)).rounded()) }
+    var hoechster: Int? { punkte.map(\.hoch).max().map { Int($0.rounded()) } }
+    /// Sekunden je Zone aus den Minutenwerten
+    var zonen: [Double]? {
+        guard let grenzen, !punkte.isEmpty else { return nil }
+        var sekunden = [Double](repeating: 0, count: 4)
+        for p in punkte { sekunden[grenzen.filter { p.bpm >= $0 }.count] += 60 }
+        return sekunden
+    }
+}
+
+enum Zone {
+    static var namen: [String] { [T("Light", "Leicht"), T("Moderate", "Mittel"), T("Vigorous", "Intensiv"), T("Peak", "Höchstleistung")] }
+    static let farben: [Color] = [.adaptive(0x2B86C5, 0x62C2F5), .adaptive(0x2E8B45, 0x7BCF80), .adaptive(0xC4850A, 0xF6BC4E), .adaptive(0xC93A2B, 0xF2685A)]
+}
+
+// MARK: - Ansichten
+
+/// Zeile unter der Pulskurve: führt zum Training.
+struct TrainingsZeile: View {
+    let einheit: WorkoutEntry
+    var hervorgehoben = false
+    var body: some View {
+        NavigationLink { TrainingSeite(id: einheit.id) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: Trainingsart.symbol(einheit.activity)).font(.body).foregroundStyle(Tone.moss).frame(width: 28)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(Sprache.wort(einheit.activity)).font(.subheadline.weight(.semibold)).foregroundStyle(Tone.ink)
+                    Text("\(uhrzeit(einheit.date))–\(uhrzeit(einheit.ende)) · \(dauerText(einheit.minutes * 60))").font(.caption).monospacedDigit().foregroundStyle(Tone.ink2)
+                }
+                Spacer(minLength: 4)
+                Text(T("View", "Ansehen")).font(.caption.weight(.semibold)).foregroundStyle(Tone.moss)
+                Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Tone.ink3)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .background(hervorgehoben ? Tone.mossSoft : Tone.sunken, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel(T("View session: ", "Training ansehen: ") + Sprache.wort(einheit.activity) + ", " + dauerText(einheit.minutes * 60))
+    }
+}
+
+struct TrainingSeite: View {
+    let id: UUID
+    @EnvironmentObject private var library: AppStore
+    @ObservedObject private var verlauf = Tagesverlauf.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var puls: Trainingspuls?
+    @State private var laedt = true
+    @State private var bearbeiten = false
+    @State private var loeschen = false
+    @State private var gewaehlt: Trainingspuls.Punkt?
+
+    private struct Wert: Identifiable { let name, zahl, einheit: String; var id: String { name } }
+
+    var body: some View {
+        ScrollView {
+            if let e = library.data.workouts.first(where: { $0.id == id }) {
+                let g = google(e)
+                VStack(alignment: .leading, spacing: 12) {
+                    kopf(e, g)
+                    pulskarte(e)
+                    zonenkarte(e, g)
+                    anstrengung(e)
+                    Button(T("Delete session", "Einheit löschen"), role: .destructive) { loeschen = true }
+                        .font(.footnote).frame(maxWidth: .infinity).padding(.top, 8)
+                }
+                .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 28)
+                .task(id: "\(e.date.timeIntervalSince1970)-\(e.minutes)") { await laden(e) }
+                .navigationTitle(Sprache.wort(e.activity))
+            }
+        }
+        .screenBackground()
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(T("Edit", "Bearbeiten")) { bearbeiten = true } } }
+        .sheet(isPresented: $bearbeiten) { if let e = library.data.workouts.first(where: { $0.id == id }) { LogWorkoutSheet(existing: e) } }
+        .confirmationDialog(T("Delete this session?", "Diese Einheit löschen?"), isPresented: $loeschen, titleVisibility: .visible) {
+            Button(T("Delete", "Löschen"), role: .destructive) { dismiss(); library.change { $0.workouts.removeAll { $0.id == id } } }
+        } message: {
+            if library.data.workouts.first(where: { $0.id == id })?.source == "Google Health" { Text(T("It stays in Google Health.", "In Google Health bleibt sie erhalten.")) }
+        }
+    }
+
+    /// Googles Angaben gelten nur, solange die Zeiten nicht angepasst wurden.
+    private func google(_ e: WorkoutEntry) -> GoogleTraining? {
+        guard !library.preview else { return nil }
+        let alle = verlauf.daten.trainings ?? []
+        if let eigenes = alle.first(where: { $0.uuid == e.id }) { return abs(e.date.timeIntervalSince(eigenes.start)) < 1 && abs(e.minutes - eigenes.minuten) < 0.01 ? eigenes : nil }
+        // Selbst gestartet und bei Google erkannt: nur wenn die Zeiten fast gleich sind
+        return alle.first { abs($0.start.timeIntervalSince(e.date)) < 300 && abs($0.ende.timeIntervalSince(e.ende)) < 300 }
+    }
+
+    // MARK: Kopf
+
+    private func kopf(_ e: WorkoutEntry, _ g: GoogleTraining?) -> some View {
+        Card {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(dauerText(e.minutes * 60)).font(.figure(44)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+                    Text("\(tagName(Calendar.current.startOfDay(for: e.date))), \(uhrzeit(e.date))–\(uhrzeit(e.ende)) · \(Sprache.wort(e.source))").font(.footnote).foregroundStyle(Tone.ink2)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: Trainingsart.symbol(e.activity)).font(.title2).foregroundStyle(Tone.moss)
+                    .frame(width: 48, height: 48).background(Tone.mossSoft, in: Circle()).accessibilityHidden(true)
+            }
+            let alle = werte(e, g)
+            if !alle.isEmpty {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .leading), count: alle.count == 4 ? 2 : 3), alignment: .leading, spacing: 14) {
+                    ForEach(alle) { w in
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(w.name).font(.caption).foregroundStyle(Tone.ink2).lineLimit(1).minimumScaleFactor(0.8)
+                            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                                Text(w.zahl).font(.figure(24)).monospacedDigit()
+                                Text(w.einheit).font(.caption2).foregroundStyle(Tone.ink2)
+                            }
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .padding(.top, 16)
+            }
+        }
+    }
+    private func werte(_ e: WorkoutEntry, _ g: GoogleTraining?) -> [Wert] {
+        var liste: [Wert] = []
+        if let s = g?.schnitt ?? puls?.schnitt ?? e.averageHeartRate { liste.append(Wert(name: T("Avg pulse", "Ø Puls"), zahl: "\(s)", einheit: "bpm")) }
+        if let h = puls?.hoechster { liste.append(Wert(name: T("Max pulse", "Max. Puls"), zahl: "\(h)", einheit: "bpm")) }
+        if let k = g?.kcal, k >= 1 { liste.append(Wert(name: T("Calories", "Kalorien"), zahl: "\(Int(k.rounded()))", einheit: "kcal")) }
+        if let z = g?.zonenminuten, z > 0 { liste.append(Wert(name: T("Zone minutes", "Zonenminuten"), zahl: "\(z)", einheit: "min")) }
+        // Beim Krafttraining sagen Strecke und Schritte nichts aus
+        if ["Run", "Walk", "Ride", "Hike"].contains(e.activity) {
+            if let m = g?.meter, m >= 100 {
+                liste.append(Wert(name: T("Distance", "Strecke"), zahl: (m / 1000).formatted(.number.precision(.fractionLength(2)).locale(Sprache.locale)), einheit: "km"))
+                if e.activity != "Ride" {
+                    let tempo = Int((e.minutes * 60 / (m / 1000)).rounded())
+                    liste.append(Wert(name: T("Pace", "Tempo"), zahl: String(format: "%d:%02d", tempo / 60, tempo % 60), einheit: "/km"))
+                }
+            }
+            if e.activity != "Ride", (g?.meter ?? 0) < 100, let s = g?.schritte, s > 0 { liste.append(Wert(name: T("Steps", "Schritte"), zahl: s.formatted(.number.locale(Sprache.locale)), einheit: "")) }
+        }
+        return liste
+    }
+
+    // MARK: Puls
+
+    private func pulskarte(_ e: WorkoutEntry) -> some View {
+        Card {
+            HStack {
+                Eyebrow(T("Heart rate", "Puls"))
+                Spacer()
+                if let gewaehlt { Text("\(Int(gewaehlt.bpm.rounded())) bpm · \(uhrzeit(gewaehlt.zeit))").font(.footnote.weight(.semibold)).monospacedDigit().foregroundStyle(Tone.moss) }
+            }
+            if let puls, !puls.punkte.isEmpty {
+                TrainingspulsDiagramm(von: e.date, bis: e.ende, puls: puls, gewaehlt: gewaehlt)
+                    .frame(height: 220).padding(.top, 12)
+                    .tagWaehlen { zeit in gewaehlt = zeit.flatMap { naechster(puls.punkte, $0) } } antippen: { zeit in
+                        let n = naechster(puls.punkte, zeit)
+                        gewaehlt = gewaehlt?.zeit == n?.zeit ? nil : n
+                    }
+                    .sensoryFeedback(.selection, trigger: gewaehlt?.zeit)
+            } else if laedt {
+                ProgressView().frame(maxWidth: .infinity).frame(height: 120)
+            } else {
+                Text(T("No heart rate for this time.", "Für diese Zeit gibt es keinen Puls.")).font(.subheadline).foregroundStyle(Tone.ink2).padding(.top, 8)
+            }
+        }
+    }
+    private func naechster(_ punkte: [Trainingspuls.Punkt], _ zeit: Date) -> Trainingspuls.Punkt? {
+        punkte.min { abs($0.zeit.timeIntervalSince(zeit)) < abs($1.zeit.timeIntervalSince(zeit)) }
+    }
+    private func laden(_ e: WorkoutEntry) async {
+        laedt = true; gewaehlt = nil
+        let genau = library.preview ? nil : await GoogleHealth.shared.trainingspuls(von: e.date, bis: e.ende)
+        guard !Task.isCancelled else { return }
+        if let genau, !genau.punkte.isEmpty { puls = genau } else {
+            // Ohne Google: was die Tageskurve hergibt
+            let tag = Calendar.current.startOfDay(for: e.date)
+            let grob = (library.preview ? Tagesverlauf.beispiel : verlauf.daten).pulspunkte(tag).filter { $0.zeit >= e.date && $0.zeit <= e.ende }
+            puls = Trainingspuls(punkte: grob.map { .init(zeit: $0.zeit, bpm: Double($0.bpm), hoch: Double($0.bpm), stueck: $0.stueck) }, grenzen: nil)
+        }
+        laedt = false
+    }
+
+    // MARK: Zonen
+
+    @ViewBuilder private func zonenkarte(_ e: WorkoutEntry, _ g: GoogleTraining?) -> some View {
+        if let zeiten = g?.zonen ?? puls?.zonen, zeiten.reduce(0, +) > 0 {
+            zonenbalken(zeiten, namen: Zone.namen, farben: Zone.farben)
+        } else if let eigene = e.zoneMinutes, eigene.reduce(0, +) > 0 {
+            // Selbst aufgezeichnet mit Live-Puls: Pebbles fünf Zonen
+            zonenbalken(eigene.map { $0 * 60 }, namen: (1...5).map { "Zone \($0)" }, farben: [Tone.ink3] + Zone.farben)
+        }
+    }
+    private func zonenbalken(_ zeiten: [Double], namen: [String], farben: [Color]) -> some View {
+        let summe = max(zeiten.reduce(0, +), 1)
+        return Card {
+            Eyebrow(T("Time in each zone", "Zeit in jeder Zone"))
+            VStack(spacing: 14) {
+                ForEach(Array(zip(zeiten, zip(namen, farben)).enumerated()).reversed(), id: \.offset) { _, z in
+                    let anteil = z.0 / summe
+                    VStack(spacing: 7) {
+                        HStack {
+                            Text(z.1.0).font(.subheadline.weight(.medium))
+                            Spacer()
+                            Text("\(Int((anteil * 100).rounded())) % · \(dauerText(z.0))").font(.subheadline).monospacedDigit().foregroundStyle(Tone.ink2)
+                        }
+                        GeometryReader { flaeche in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Tone.sunken)
+                                if z.0 > 0 { Capsule().fill(z.1.1).frame(width: max(10, flaeche.size.width * CGFloat(anteil))) }
+                            }
+                        }
+                        .frame(height: 10)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .padding(.top, 14)
+        }
+    }
+
+    // MARK: Anstrengung
+
+    private func anstrengung(_ e: WorkoutEntry) -> some View {
+        Card(padding: 6) {
+            Button { bearbeiten = true } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(T("Effort", "Anstrengung")).font(.subheadline.weight(.medium)).foregroundStyle(Tone.ink)
+                        Text(e.note.isEmpty ? T("Feeds fitness and fatigue", "Fließt in Fitness und Ermüdung ein") : e.note).font(.caption).foregroundStyle(Tone.ink2).lineLimit(3).multilineTextAlignment(.leading)
+                    }
+                    Spacer()
+                    if let wert = e.effort { Text("\(wert)").font(.figure(24)).foregroundStyle(Tone.ink); Text(T("of 10", "von 10")).font(.caption).foregroundStyle(Tone.ink2) }
+                    else { Text(T("Rate", "Bewerten")).font(.subheadline.weight(.semibold)).foregroundStyle(Tone.moss) }
+                }
+                .padding(12).contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
+        }
+    }
+}
+
+/// Die Linie trägt die Farbe der Zone, gestrichelt stehen deren Grenzen.
+private struct TrainingspulsDiagramm: View {
+    let von: Date
+    let bis: Date
+    let puls: Trainingspuls
+    let gewaehlt: Trainingspuls.Punkt?
+
+    private var unten: Double { max(0, ((puls.punkte.map(\.bpm).min() ?? 60) / 20).rounded(.down) * 20 - 10) }
+    private var oben: Double { ((puls.punkte.map(\.bpm).max() ?? 160) / 20).rounded(.up) * 20 + 10 }
+    private var grenzen: [(wert: Double, farbe: Color)] {
+        zip(puls.grenzen ?? [], Zone.farben.dropFirst()).map { ($0, $1) }.filter { $0.0 > unten && $0.0 < oben }
+    }
+    private func farbe(_ bpm: Double) -> Color {
+        guard let g = puls.grenzen else { return Tone.heart }
+        return Zone.farben[min(3, g.filter { bpm >= $0 }.count)]
+    }
+    /// Harte Farbwechsel genau an den Zonengrenzen, von unten nach oben
+    private var verlauf: LinearGradient {
+        var stufen: [Gradient.Stop] = [.init(color: farbe(unten), location: 0)]
+        for g in grenzen {
+            let ort = (g.wert - unten) / (oben - unten)
+            stufen.append(.init(color: stufen.last!.color, location: ort))
+            stufen.append(.init(color: g.farbe, location: ort))
+        }
+        stufen.append(.init(color: stufen.last!.color, location: 1))
+        return LinearGradient(stops: stufen, startPoint: .bottom, endPoint: .top)
+    }
+    private var zeiten: [Date] {
+        let dauer = bis.timeIntervalSince(von)
+        return [0.0, 1.0 / 3, 2.0 / 3].map { von.addingTimeInterval(dauer * $0) }
+    }
+
+    var body: some View {
+        let marken = Array(stride(from: (unten / 20).rounded(.up) * 20, through: oben, by: 20))
+        Chart {
+            ForEach(grenzen, id: \.wert) { g in
+                RuleMark(y: .value("Grenze", g.wert)).foregroundStyle(g.farbe.opacity(0.6)).lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 4]))
+            }
+            ForEach(puls.punkte) { p in
+                LineMark(x: .value("Zeit", p.zeit), y: .value("bpm", p.bpm), series: .value("Stück", p.stueck))
+                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            }
+            .foregroundStyle(verlauf).alignsMarkStylesWithPlotArea()
+            if let gewaehlt {
+                RuleMark(x: .value("Zeit", gewaehlt.zeit)).foregroundStyle(Tone.ink3).lineStyle(StrokeStyle(lineWidth: 1))
+                PointMark(x: .value("Zeit", gewaehlt.zeit), y: .value("bpm", gewaehlt.bpm)).foregroundStyle(farbe(gewaehlt.bpm)).symbolSize(90)
+            }
+        }
+        .chartXScale(domain: von...bis)
+        .chartYScale(domain: unten...oben)
+        .chartYAxis {
+            AxisMarks(position: .trailing, values: marken) { _ in
+                AxisGridLine().foregroundStyle(Tone.hairline)
+                AxisValueLabel().font(.caption2).foregroundStyle(Tone.ink2)
+            }
+        }
+        .chartXAxis {
+            AxisMarks(values: zeiten) { wert in
+                AxisGridLine().foregroundStyle(Tone.hairline)
+                AxisValueLabel(anchor: .topLeading, collisionResolution: .disabled) {
+                    if let d = wert.as(Date.self) { Text(uhrzeit(d)).font(.caption2).foregroundStyle(Tone.ink2) }
+                }
+            }
+        }
+        .accessibilityLabel(T("Heart rate during the session", "Puls während des Trainings"))
+    }
+}
+// Ende Version 1

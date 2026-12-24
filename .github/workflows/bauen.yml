@@ -1,0 +1,125 @@
+# Version 5 · Baut die Fitbit-App (Pebble + unsere Zusätze) auf GitHubs Mac-Servern, legt die .ipa als
+# Release ab und trägt sie in die AltStore-Quelle altstore.json ein (AltStore zeigt dann „Update“).
+# Bei Pull Requests wird nur probegebaut (kein Release, kein AltStore-Update).
+# Läuft bei jeder Änderung am Code auf main, oder von Hand: Reiter „Actions“ → „App bauen“ → „Run workflow“.
+name: App bauen
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'widget/**'
+      - 'bau/**'
+      - '.github/workflows/bauen.yml'
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bauen
+  cancel-in-progress: false
+
+env:
+  PEBBLE_STAND: ac1b90fc08f923efe0d5f2d3621119f7835fea35
+
+jobs:
+  bauen:
+    runs-on: macos-26-intel  # Apple-Chip-Server (macos-26) waren am 21.12.2026 überlastet; beide gehen
+    timeout-minutes: 40
+    steps:
+      - name: Build-Nummer
+        # Neues Repo zählt wieder ab 1, AltStore braucht aber steigende Nummern (die letzte alte war 60)
+        run: echo "NR=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_ENV"
+
+      - name: Repo holen
+        uses: actions/checkout@v4
+
+      - name: Pebble holen (fester Stand)
+        run: |
+          git init -q pebble
+          git -C pebble remote add origin https://github.com/medpar/pebble
+          git -C pebble fetch -q --depth 1 origin "$PEBBLE_STAND"
+          git -C pebble checkout -q --detach FETCH_HEAD
+
+      - name: Unsere Zusätze einbauen
+        run: sh bau/einbauen.sh pebble
+
+      - name: Bluetooth-Bausteine laden (Golden Gate, Mbed TLS)
+        run: ./pebble/scripts/prepare-native.sh
+
+      - name: Bauen (ohne Signatur)
+        working-directory: pebble
+        shell: bash
+        run: |
+          xcodebuild -version
+          cmake -S App -B .private/ios-project -G Xcode \
+            -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0 \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
+            -DAIR_DEVELOPMENT_TEAM=
+          xcodebuild -project .private/ios-project/Pebble.xcodeproj \
+            -scheme Pebble -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build > bau.log 2>&1 && rc=0 || rc=$?
+          grep -E 'warning: .*(FitbitTimer|GymHabits|TrendsScreen|Widget)|\*\* BUILD' bau.log || true
+          if [ "$rc" != 0 ]; then
+            echo "===== FEHLER ====="
+            grep -B2 -A8 'error:' bau.log | head -300 || tail -150 bau.log
+            exit 1
+          fi
+
+      - name: .ipa packen (ad-hoc signiert, damit AltStore die Berechtigungen sieht)
+        working-directory: pebble
+        run: |
+          APP=".private/ios-project/Release-iphoneos/Pebble.app"
+          test -d "$APP" || { echo "Pebble.app nicht gefunden"; exit 1; }
+          # Versionsnummer je Build, sonst erkennt AltStore kein Update
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 1.1.$NR" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $NR" "$APP/Info.plist"
+          # Widget: steckt in der App, braucht dieselbe Versionsnummer und wird zuerst signiert
+          WIDGET="$APP/PlugIns/PebbleWidget.appex"
+          test -f "$WIDGET/PebbleWidget" || { echo "Widget fehlt in der App"; find "$APP" -maxdepth 2; exit 1; }
+          test -d "$WIDGET/Metadata.appintents" || { echo "Widget ohne Aktions-Daten – Abhaken ginge nicht"; exit 1; }
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 1.1.$NR" "$WIDGET/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $NR" "$WIDGET/Info.plist"
+          codesign --force --sign - --entitlements App/Widget/PebbleWidget.entitlements "$WIDGET"
+          codesign --force --sign - --entitlements App/Pebble.entitlements "$APP"
+          mkdir -p Payload && cp -R "$APP" Payload/
+          zip -qry "$GITHUB_WORKSPACE/Fitbit-App.ipa" Payload
+          ls -lh "$GITHUB_WORKSPACE/Fitbit-App.ipa"
+          echo "APP=$PWD/$APP" >> "$GITHUB_ENV"
+
+      - name: Als Release ablegen
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-$NR" Fitbit-App.ipa \
+            --target "$GITHUB_SHA" --latest \
+            --title "Build $NR (Version 1.1.$NR)" \
+            --notes "Wird über die AltStore-Quelle verteilt. Von Hand: Fitbit-App.ipa laden, AltStore → My Apps → +."
+
+      - name: AltStore-Quelle aktualisieren
+        if: github.ref == 'refs/heads/main'
+        run: |
+          git pull -q --rebase origin main
+          python3 bau/quelle.py "$APP" Fitbit-App.ipa "$NR" "build-$NR"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add altstore.json
+          git commit -q -m "AltStore-Quelle: Build $NR"
+          git push -q origin HEAD:main
+
+      - name: Alte Releases löschen (nur die in altstore.json bleiben)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --limit 100 --json tagName --jq '.[].tagName' | grep '^build-' | while read -r tag; do
+            grep -q "/download/$tag/" altstore.json || gh release delete "$tag" --yes --cleanup-tag
+          done
+# Ende Version 5

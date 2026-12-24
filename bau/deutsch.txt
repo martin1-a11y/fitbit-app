@@ -1,0 +1,751 @@
+// Version 1 · Deutsche Texte für Pebble (Stand ac1b90f), eingesetzt von bau/deutsch.py. Aufbau siehe dort.
+// Armband-Meldungen, Aktivitäten und Einstufungen stehen in app/Sprache.swift.
+
+# App/UI/PebbleApp.swift
+= Today
+> Heute
+= Alarms
+> Wecker
+= Band
+> Armband
+
+# App/UI/Theme.swift
+= Goal progress
+> Fortschritt zum Tagesziel
+= \(Int(min(1, progress) * 100)) percent
+> \(Int(min(1, progress) * 100)) Prozent
+= just now
+> gerade eben
+= \(Int(seconds / 60)) min ago
+> vor \(Int(seconds / 60)) Min.
+~ return date.formatted(.dateTime.day().month(.abbreviated).hour().minute())
+> return date.formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(Sprache.locale))
+
+# App/UI/TodayScreen.swift
+~ Text(Date().formatted(.dateTime.weekday(.wide).day().month(.wide)))
+> Text(Date().formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Sprache.locale)))
+~ if band.active { return band.status }
+> if band.active { return Sprache.wort(band.status) }
+~ if band.lastSucceeded == false { return band.status }
+> if band.lastSucceeded == false { return Sprache.wort(band.status) }
+~ Text((session.activity ?? "Session") + (session.paused ? " · paused" : " · in progress"))
+> Text(Sprache.wort(session.activity ?? "Session") + (session.paused ? T(" · paused", " · pausiert") : T(" · in progress", " · läuft")))
+= Today
+> Heute
+= Band status: \(label)
+> Armband: \(label)
+= Refreshes from your band
+> Liest das Armband neu aus
+= Example data
+> Beispieldaten
+= Key needed
+> Schlüssel fehlt
+= Synced 
+> Stand: 
+= Not synced
+> Noch nicht gelesen
+= Steps
+> Schritte
+= Goal \(goal.formatted())
+> Ziel \(goal.formatted())
+= Pull down to read your band
+> Zum Aktualisieren nach unten ziehen
+= Connect your band to see steps
+> Verbinde dein Armband, um Schritte zu sehen
+= Goal reached
+> Ziel erreicht
+= \(left.formatted()) to go · about \(FitnessMath.walkingMinutes(forSteps: left)) min walking
+> Noch \(left.formatted()) · ca. \(FitnessMath.walkingMinutes(forSteps: left)) Min. gehen
+= Heart
+> Puls
+= No steady reading
+> Kein sicherer Wert
+= Battery
+> Akku
+= Not read yet
+> Noch nicht gelesen
+= Body signals
+> Körperwerte
+= How body signals work
+> So funktionieren die Körperwerte
+= Last 7 days against your previous 60.
+> Letzte 7 Tage im Vergleich zu den 60 Tagen davor.
+= Sleep, resting heart rate and HRV from Apple Health, compared with your own usual range.
++ Sleep, resting heart rate and HRV compared with your own usual range. They come from Google Health.
+> Schlaf, Ruhepuls und HRV im Vergleich zu deinem üblichen Bereich. Die Werte kommen aus Google Health.
+= Connect Apple Health
+> Apple Health verbinden
+= No data
+> Keine Daten
+= Learning · \(min(days, 18))/18 days
+> Lernt noch · \(min(days, 18)) von 18 Tagen
+= Within your usual \(range)
+> Im üblichen Bereich (\(range))
+= Above your usual \(range)
+> Über deinem üblichen Bereich (\(range))
+= Below your usual \(range)
+> Unter deinem üblichen Bereich (\(range))
+= Fatigue
+> Ermüdung
+= Fitness and fatigue over six weeks
+> Fitness und Ermüdung über sechs Wochen
+= Weekly load \(Int(FitnessMath.weeklyLoad(library.data.workouts))) · effort × minutes
+> Belastung diese Woche \(Int(FitnessMath.weeklyLoad(library.data.workouts))) · Anstrengung × Minuten
+= Log sessions with how hard they felt. Pebble models fitness and fatigue from your load.
+> Trag Einheiten ein und wie anstrengend sie waren. Pebble berechnet daraus Fitness und Ermüdung.
+= Start session
+> Einheit starten
+= Open session
+> Einheit öffnen
+= Log
+> Eintragen
+= Next alarm
+> Nächster Wecker
+=  · Smart wake
+>  · Sanft wecken
+= Connect your Air
+> Armband verbinden
+= Import your device key in the Band tab.
+> Importiere den Schlüssel im Reiter „Armband“.
+= Daily goal
+> Tagesziel
+= Daily steps linked to lower mortality level off around 8,000–10,000 for adults under 60 and 6,000–8,000 for those 60 and over (Paluch et al., 2022).
+> Mehr Schritte am Tag hängen mit einer niedrigeren Sterblichkeit zusammen. Ab etwa 8.000–10.000 (unter 60 Jahren) bzw. 6.000–8.000 (ab 60) bringt mehr kaum noch etwas (Paluch et al., 2022).
+= Done
+> Fertig
+
+# App/UI/ReadinessCard.swift
+~ Text(readiness.band).font
+> Text(Sprache.wort(readiness.band)).font
+~ Text(part.name).font
+> Text(Sprache.wort(part.name)).font
+= Readiness
+> Erholung
+= How readiness is calculated
+> So wird die Erholung berechnet
+= A transparent heuristic from your own HRV, resting heart rate and sleep. Not a medical measure.
+> Grobe Schätzung aus HRV, Ruhepuls und Schlaf, verglichen mit deinen eigenen Werten. Keine medizinische Angabe.
+
+# App/UI/MethodsScreen.swift
+~ private let methods: [Method] = [
+> private var methods: [Method] { [
+~     var body: some View {
+>     }; var body: some View {
+~ let id = UUID(); let title: String
+> var id: String { title }; let title: String
+= Usual range
+> Üblicher Bereich
+= Your last 7 days are compared with the 60 days before. A range needs 4 recent and 14 earlier days. Resting heart rate and sleep use ±1 standard deviation of your own daily values. Missing days are never counted as zero.
+> Deine letzten 7 Tage werden mit den 60 Tagen davor verglichen. Dafür braucht es 4 aktuelle und 14 frühere Tage. Bei Ruhepuls und Schlaf ist der Bereich ±1 Standardabweichung deiner eigenen Tageswerte. Fehlende Tage zählen nie als null.
+= Your own history
+> Deine eigenen Werte
+= Heart rate variability
+> Herzfrequenzvariabilität (HRV)
+= Daily HRV is log-transformed and compared with ±0.5 SD of your baseline, the smallest worthwhile change used for rolling HRV monitoring. Apple Health stores SDNN, so values differ from RMSSD-based apps.
+> Die HRV wird logarithmiert und mit ±0,5 Standardabweichungen deiner üblichen Werte verglichen. Das gilt als kleinste Änderung, die etwas aussagt. Apple Health speichert SDNN, die Werte weichen deshalb von Apps ab, die RMSSD nutzen.
+= Sleep duration and timing
+> Schlafdauer und Schlafmitte
+= Overlapping asleep stages from one source are merged in noon-to-noon windows. Timing uses the midpoint of the main sleep episode; regularity is its night-to-night variation over 14 nights.
+> Überlappende Schlafphasen einer Quelle werden von Mittag bis Mittag zusammengefasst. Die Schlafmitte ist die Mitte des längsten Schlafs, der Rhythmus ihre Schwankung über 14 Nächte.
+= Readiness
+> Erholung
+= A transparent 0–100 recovery heuristic from your own baselines: HRV (40%), resting heart rate (25%), last night’s sleep vs your need (25%) and sleep regularity (10%). Each part is shown; weights rescale to whatever data exists. HRV-led recovery monitoring, not a medical measure.
+> Grobe Schätzung von 0 bis 100 aus deinen eigenen Werten: HRV (40 %), Ruhepuls (25 %), Schlaf der letzten Nacht im Vergleich zu deinem Bedarf (25 %) und Schlafrhythmus (10 %). Fehlt etwas, werden die übrigen Teile stärker gewichtet. Keine medizinische Angabe.
+= Training load
+> Trainingsbelastung
+= Session RPE: whole-session effort (0–10) × minutes. Fitness and fatigue are exponentially weighted daily loads with 42- and 7-day time constants; form is their difference. Sessions without a rating are left out.
+> Anstrengung der ganzen Einheit (0–10) × Minuten. Fitness und Ermüdung sind gewichtete Mittel der täglichen Belastung über 42 und 7 Tage, die Form ist ihre Differenz. Einheiten ohne Bewertung zählen nicht.
+= Workload ratio
+> Belastungsverhältnis
+= Acute (7-day) over chronic (28-day) exponentially weighted load, seeded to avoid a cold-start bias and shown only after ~8 training days. The 0.8–1.3 “sweet spot” is widely cited but the ratio is debated, so it’s context, not a rule.
+> Belastung der letzten 7 Tage geteilt durch die der letzten 28 Tage, sichtbar ab etwa 8 Trainingstagen. Der Bereich 0,8–1,3 wird oft als ideal genannt, ist aber umstritten. Also ein Anhaltspunkt, keine Regel.
+= Social jetlag
+> Sozialer Jetlag
+= The gap between your average weekend and weekday sleep midpoints. A larger gap strains the body clock. Shown alongside night-to-night midpoint variability.
+> Abstand zwischen deiner Schlafmitte am Wochenende und unter der Woche. Ein großer Abstand belastet die innere Uhr.
+= Cardio fitness
+> Ausdauer
+= VO₂max ≈ 15.3 × max HR ÷ resting HR, ranked against age- and sex-matched norms. Max HR = 208 − 0.7 × age unless you enter a measured value. A population estimate with roughly ±10–15% individual error.
+> VO₂max ≈ 15,3 × Maximalpuls ÷ Ruhepuls, eingeordnet nach Alter und Geschlecht. Maximalpuls = 208 − 0,7 × Alter, außer du trägst einen gemessenen Wert ein. Schätzung mit etwa ±10–15 % Fehler.
+= Uth et al., 2004 · Cooper Institute norms
+> Uth et al., 2004 · Normwerte des Cooper Institute
+= Heart rate zones
+> Pulszonen
+= Zones start at 50, 60, 70, 80 and 90% of heart-rate reserve (Karvonen). Live sessions record time in each zone and an Edwards zone load (minutes × zone number).
+> Die Zonen beginnen bei 50, 60, 70, 80 und 90 % der Herzfrequenzreserve (Karvonen). Laufende Einheiten zählen die Zeit je Zone und die Zonenbelastung nach Edwards (Minuten × Zonennummer).
+= Steps
+> Schritte
+= Walking takes about 100 steps per minute at moderate intensity, used for the minutes-to-goal estimate. Mortality benefits level off around 8,000–10,000 daily steps under 60 and 6,000–8,000 from 60.
+> Zügiges Gehen sind etwa 100 Schritte pro Minute, daraus wird die Zeit bis zum Ziel geschätzt. Der gesundheitliche Nutzen flacht ab etwa 8.000–10.000 Schritten am Tag ab (unter 60 Jahren), ab 60 bei 6.000–8.000.
+= Move reminder
+> Bewegungserinnerung
+= An hour inside your active hours with fewer steps than your threshold triggers one reminder, at most every two hours. Short walking breaks during long sitting improve post-meal glucose and insulin.
+> Eine Stunde mit weniger Schritten als deine Schwelle löst eine Erinnerung aus, höchstens alle zwei Stunden. Kurze Gehpausen bei langem Sitzen verbessern Blutzucker und Insulin nach dem Essen.
+= Pebble describes change against your own history. It doesn’t diagnose, score readiness or predict injury.
+> Pebble zeigt Veränderungen gegenüber deinen eigenen Werten. Es stellt keine Diagnosen und sagt keine Verletzungen voraus.
+= Methods
+> Methoden
+= Done
+> Fertig
+
+# App/UI/TrendsScreen.swift
+= Source
+> Quelle
+= Choose
+> Wählen
+= Fitness · fatigue · form
+> Fitness · Ermüdung · Form
+= Positive form means recent load is below what you’re adapted to; negative form follows a hard block.
+> Positive Form heißt: Zuletzt war die Belastung niedriger, als du gewohnt bist. Negativ wird sie nach harten Wochen.
+= Rate how hard each session felt (0–10). Load = effort × minutes feeds a fitness–fatigue model.
+> Bewerte, wie anstrengend jede Einheit war (0–10). Aus Anstrengung × Minuten entstehen Fitness und Ermüdung.
+= Sessions
+> Einheiten
+= Workload ratio
+> Belastungsverhältnis
+= acute ÷ chronic
+> 7 Tage ÷ 28 Tage
+= week ramp
+> zur Vorwoche
+= 7-day load against your 28-day average (Williams et al., 2017). The 0.8–1.3 band is the common “sweet spot”; the ratio is debated, so treat it as context.
+> Belastung der letzten 7 Tage im Vergleich zu den letzten 28 (Williams et al., 2017). 0,8–1,3 gilt oft als ideal, ist aber umstritten. Nimm es als Anhaltspunkt.
+= Cardio fitness
+> Ausdauer
+= ~\(category.percentile)th pct
+> Perzentil ca. \(category.percentile)
+= Estimated from max \(Int(maximum)) and resting \(Int(resting.rounded())) bpm. Add your sex in Profile for an age-matched percentile.
+> Geschätzt aus Maximalpuls \(Int(maximum)) und Ruhepuls \(Int(resting.rounded())). Trag im Profil dein Geschlecht ein, um dich mit Gleichaltrigen zu vergleichen.
+= Estimated from max \(Int(maximum)) and resting \(Int(resting.rounded())) bpm, ranked against age and sex norms. Expect ±10–15% error.
+> Geschätzt aus Maximalpuls \(Int(maximum)) und Ruhepuls \(Int(resting.rounded())), eingeordnet nach Alter und Geschlecht. Fehler etwa ±10–15 %.
+= Add your age in Band → Profile and import resting heart rate to estimate VO₂max and zones.
+> Trag unter Armband → Profil dein Alter ein. Zusammen mit dem Ruhepuls werden daraus VO₂max und Pulszonen geschätzt.
+= Import resting heart rate from Apple Health to estimate VO₂max and zones.
+> Für VO₂max und Pulszonen fehlt noch der Ruhepuls. Er kommt aus Google Health.
+~ Text(workout.activity).font
+> Text(Sprache.wort(workout.activity)).font
+~ Text("\(workout.date.formatted(date: .abbreviated, time: .shortened)) · \(Int(workout.minutes)) min · \(workout.source)")
+> Text("\(workout.date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(Sprache.locale))) · \(Int(workout.minutes)) min · \(Sprache.wort(workout.source))")
+= Rate
+> Bewerten
+= Delete
+> Löschen
+= No sessions
+> Keine Einheiten
+= Start or log a session from Today.
+> Starte oder trag eine Einheit unter „Heute“ ein.
+
+# App/UI/SessionScreen.swift
+~ Text(activity).font
+> Text(Sprache.wort(activity)).font
+~ Eyebrow(session.activity ?? "Session")
+> Eyebrow(Sprache.wort(session.activity ?? "Session"))
+~ private static let labels = [0: "Rest", 1: "Very easy", 2: "Easy", 3: "Moderate", 4: "Somewhat hard", 5: "Hard", 6: "Hard", 7: "Very hard", 8: "Very hard", 9: "Very hard", 10: "Maximal"]
+> private static var labels: [Int: String] { Sprache.istDeutsch ? [0: "Ruhe", 1: "Sehr leicht", 2: "Leicht", 3: "Mittel", 4: "Etwas anstrengend", 5: "Anstrengend", 6: "Anstrengend", 7: "Sehr anstrengend", 8: "Sehr anstrengend", 9: "Sehr anstrengend", 10: "Maximal"] : [0: "Rest", 1: "Very easy", 2: "Easy", 3: "Moderate", 4: "Somewhat hard", 5: "Hard", 6: "Hard", 7: "Very hard", 8: "Very hard", 9: "Very hard", 10: "Maximal"] }
+~ { Text($0).tag($0) } }
+> { Text(Sprache.wort($0)).tag($0) } }
+~ .navigationTitle(isNew ? "Log session" : entry.activity)
+> .navigationTitle(isNew ? T("Log session", "Einheit eintragen") : Sprache.wort(entry.activity))
+= Close
+> Schließen
+= What are you doing?
+> Was machst du?
+= Show live heart rate
+> Live-Puls anzeigen
+= Turn on Share heart rate for your Air in Google Health first.
+> Schalte vorher in Google Health das Teilen der Herzfrequenz für dein Armband ein.
+= Looking for your band…
+> Suche dein Armband …
+= RMSSD \(Int(rmssd)) ms · last \(min(live.rr.count, 120)) beats
+> RMSSD \(Int(rmssd)) ms · letzte \(min(live.rr.count, 120)) Schläge
+= Try again
+> Noch einmal versuchen
+= Resume
+> Weiter
+= Finish
+> Beenden
+= Discard session
+> Einheit verwerfen
+= Time in heart rate zones
+> Zeit in den Pulszonen
+= How hard was the whole session?
+> Wie anstrengend war die ganze Einheit?
+= Rate the session as a whole, ideally around 30 minutes after. Load = effort × minutes (Foster et al., 2001).
+> Bewerte die Einheit als Ganzes, am besten etwa 30 Minuten danach. Belastung = Anstrengung × Minuten (Foster et al., 2001).
+= Activity
+> Aktivität
+= Started
+> Beginn
+= Average heart rate
+> Durchschnittspuls
+= Zone load (Edwards)
+> Zonenbelastung (Edwards)
+= Note
+> Notiz
+= Cancel
+> Abbrechen
+= Save
+> Sichern
+
+# App/UI/AlarmsScreen.swift
+~ Text(band.status).font
+> Text(Sprache.wort(band.status)).font
+~ Text(band.detail).font
+> Text(Sprache.wort(band.detail)).font
+= Delete
+> Löschen
+= \(list.alarms.count) of \(list.maximum) · Firmly double-tap the band to stop a ringing alarm.
+> \(list.alarms.count) von \(list.maximum) · Zum Ausschalten fest doppelt aufs Armband tippen.
+= No alarms yet
+> Noch keine Wecker
+= Pull down to read the alarms saved on your band.
+> Nach unten ziehen, um die Wecker vom Armband zu lesen.
+= Connect your band in the Band tab.
+> Verbinde dein Armband im Reiter „Armband“.
+= Alarms
+> Wecker
+= Add alarm
+> Wecker hinzufügen
+= Delete this alarm from your band?
+> Diesen Wecker vom Armband löschen?
+= Delete alarm
+> Wecker löschen
+=  · Smart wake
+>  · Sanft wecken
+= Enabled
+> An
+= \(alarm.time), \(alarm.schedule), \(alarm.enabled ? "on" : "off")
+> \(alarm.time), \(alarm.schedule), \(alarm.enabled ? "an" : "aus")
+= Time
+> Uhrzeit
+= Repeat
+> Wiederholen
+= Alarm on
+> Wecker an
+= Smart wake
+> Sanft wecken
+= May vibrate up to 30 min early, during lighter sleep.
+> Vibriert bis zu 30 Min. früher, wenn du gerade leichter schläfst.
+= Air turns new alarms on. Pebble switches it off right after and checks the result.
+> Das Armband schaltet neue Wecker immer ein. Pebble schaltet ihn danach aus und prüft das.
+= New alarm
+> Neuer Wecker
+= Edit alarm
+> Wecker bearbeiten
+= Cancel
+> Abbrechen
+= Save
+> Sichern
+= Rings once.
+> Klingelt einmal.
+= Every day.
+> Jeden Tag.
+= Weekdays.
+> Montag bis Freitag.
+= Weekends.
+> Am Wochenende.
+= \(days.nonzeroBitCount) days a week.
+> An \(days.nonzeroBitCount) Tagen pro Woche.
+~ private let letters = ["M", "T", "W", "T", "F", "S", "S"]
+> private var letters: [String] { Sprache.istDeutsch ? ["M", "D", "M", "D", "F", "S", "S"] : ["M", "T", "W", "T", "F", "S", "S"] }
+~ private let names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+> private var names: [String] { Sprache.istDeutsch ? ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"] : ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] }
+
+# App/UI/BandScreen.swift
+~ Text(HapticSetting.name($0)).tag($0)
+> Text(Sprache.wort(HapticSetting.name($0))).tag($0)
+~ if band.active { return band.status }
+> if band.active { return Sprache.wort(band.status) }
+~ parts.append(band.status)
+> parts.append(Sprache.wort(band.status))
+= Intensity
+> Stärke
+= High
+> Hoch
+= Sync to read
+> Erst aktualisieren
+= Patterns
+> Muster
+= Vibration
+> Vibration
+= The Air has no app-settable haptic patterns, so Pebble buzzes by briefly switching intensity and restoring it. Patterns differ by buzz count and spacing.
+> Eigene Vibrationsmuster kann das Armband nicht. Pebble lässt es vibrieren, indem es kurz die Stärke umstellt und wieder zurück. Die Muster unterscheiden sich in Anzahl und Abstand.
+= Alerts
+> Benachrichtigungen
+= Last: \(message)
+> Zuletzt: \(message)
+= Keep Pebble running
+> Pebble aktiv halten
+= Calls and step alerts while locked
+> Für Anrufe und Schritte bei gesperrtem iPhone
+= Next step check
+> Nächste Schrittabfrage
+= Background
+> Hintergrund
+= Pebble stays active with a silent audio session. It uses extra iPhone battery and never plays sound or pauses your music.
+> Pebble bleibt über eine stumme Tonausgabe aktiv. Das kostet etwas Akku, spielt aber nie einen Ton ab und stoppt keine Musik.
+= Calls buzz while Pebble is open. Step alerts run when iOS allows a background refresh, which can be irregular.
+> Anrufe vibrieren nur, solange Pebble offen ist. Schrittmeldungen kommen, wann iOS es im Hintergrund erlaubt, also unregelmäßig.
+= Connections
+> Verbindungen
+= Off
+> Aus
+= On
+> An
+= Shortcuts & Siri
+> Kurzbefehle & Siri
+= \($0) years
+> \($0) Jahre
+= Add age
+> Alter eintragen
+= Profile
+> Profil
+= Status light
+> Status-Licht
+= Battery · firmware
+> Akku · fest eingebaut
+= Double-tap
+> Doppeltippen
+= Battery light · stop alarm
+> Akku-Licht · Wecker aus
+= Listen for band events
+> Armband-Ereignisse mithören
+= Device key
+> Geräteschlüssel
+= In Keychain
+> Im Schlüsselbund
+= Needed
+> Fehlt
+= About the band
+> Über das Armband
+= The light shows battery: white above 20%, red below. Its colour is set by the band’s firmware and can’t be changed by apps.
+> Das Licht zeigt den Akku: weiß über 20 %, rot darunter. Die Farbe ist fest eingebaut, Apps können sie nicht ändern.
+= Methods & sources
+> Methoden & Quellen
+= Example data
+> Beispieldaten
+= Pebble \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") · No account, no analytics. Data stays on this iPhone.
+> Pebble \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") · Kein Konto, keine Auswertung. Die Daten bleiben auf diesem iPhone.
+= Band
+> Armband
+= Sync
+> Aktualisieren
+= Buzz
+> Vibrieren
+= Example data · nothing is sent to a band
+> Beispieldaten · es wird nichts ans Armband geschickt
+= Import your device key to connect
+> Zum Verbinden den Geräteschlüssel importieren
+= \(percent)% battery
+> Akku \(percent) %
+= synced 
+> Stand: 
+= Not synced yet
+> Noch nicht gelesen
+= Every \(library.data.alerts.milestoneStep.formatted()) steps · \(rule.pattern.title)
+> Alle \(library.data.alerts.milestoneStep.formatted()) Schritte · \(rule.pattern.title)
+= \(library.data.goal.formatted()) steps · \(rule.pattern.title)
+> \(library.data.goal.formatted()) Schritte · \(rule.pattern.title)
+= Under \(library.data.alerts.moveThreshold) steps in an hour · \(rule.pattern.title)
+> Unter \(library.data.alerts.moveThreshold) Schritte in einer Stunde · \(rule.pattern.title)
+= Default \(rule.pattern.title)
+> Standard: \(rule.pattern.title)
+= Buzz the band
+> Armband vibrieren lassen
+= Pattern
+> Muster
+= Buzzing…
+> Vibriert …
+= Try on band
+> Am Armband testen
+= Goal
+> Ziel
+= \(library.data.goal.formatted()) steps
+> \(library.data.goal.formatted()) Schritte
+= Every
+> Alle
+= \(settings.milestoneStep.formatted()) steps
+> \(settings.milestoneStep.formatted()) Schritte
+= Under \(settings.moveThreshold) steps an hour
+> Unter \(settings.moveThreshold) Schritte pro Stunde
+= From
+> Von
+= Until
+> Bis
+= Active hours
+> Aktive Zeit
+= iPhone notification
+> Mitteilung auf dem iPhone
+= Send to webhook
+> An Webhook senden
+= Add a webhook URL in Band → Webhook to send events to your server.
+> Trag unter Armband → Webhook eine Adresse ein, um Ereignisse an deinen Server zu schicken.
+= Set up an automation
+> Automation einrichten
+= Buzzes while an incoming call rings. Works with Pebble open, or locked when Keep Pebble running is on. Caller details are never read.
+> Vibriert bei eingehenden Anrufen. Klappt, wenn Pebble offen ist, oder gesperrt mit „Pebble aktiv halten“. Wer anruft, wird nicht gelesen.
+= Once a day, when a band check finds you past your goal.
+> Einmal am Tag, sobald eine Abfrage zeigt, dass du dein Ziel erreicht hast.
+= Each time you pass another step multiple. Several crossed at once give one buzz.
+> Jedes Mal, wenn du die nächste Stufe erreichst. Mehrere auf einmal ergeben eine Vibration.
+= Breaking up long sitting with light walking improves blood sugar control (Dunstan et al., 2012).
+> Kurzes Gehen zwischendurch verbessert bei langem Sitzen den Blutzucker (Dunstan et al., 2012).
+= \(pattern.groups) buzz\(pattern.groups == 1 ? "" : "es")
+> \(pattern.groups)× vibrieren
+= Try \(pattern.title)
+> \(pattern.title) testen
+= Each buzz is a brief intensity switch (~1 s over Bluetooth), so patterns differ by how many buzzes and the gaps between them, not fast rhythm. Vibration must not be set to Off.
+> Jede Vibration ist ein kurzes Umstellen der Stärke (ca. 1 s über Bluetooth). Deshalb unterscheiden sich die Muster in Anzahl und Abstand, schnelle Rhythmen gehen nicht. Die Vibration darf nicht auf „Aus“ stehen.
+= Open Shortcuts → Automation → New Automation.
+> Öffne Kurzbefehle → Automation → Neue Automation.
+= Choose Message or Email, then pick senders or words.
+> Wähle Nachricht oder E-Mail, dann Absender oder Wörter.
+= Select Run Immediately.
+> Wähle „Sofort ausführen“.
+= Add the Pebble action Buzz Band and choose a pattern.
+> Füge die Pebble-Aktion „Armband vibrieren lassen“ hinzu und wähle ein Muster.
+= Forward messages to your band
+> Nachrichten ans Armband weitergeben
+= iOS doesn’t let apps read other apps’ notifications. Automations are Apple’s supported route, and run without opening Pebble.
+> Apps dürfen unter iOS keine Mitteilungen anderer Apps lesen. Automationen sind der vorgesehene Weg und laufen, ohne Pebble zu öffnen.
+= Also available
+> Außerdem
+= Get Steps — use in widgets, Siri or other automations
+> Schritte abrufen – für Widgets, Siri oder Automationen
+= Get Band Battery
+> Armband-Akku abrufen
+= Open Shortcuts
+> Kurzbefehle öffnen
+= Pebble POSTs JSON such as {\"event\":\"goal\",\"steps\":10240,\"time\":\"…\"} for alerts with Send to webhook on. Use it to trigger Home Assistant, n8n or your own server.
+> Pebble schickt JSON wie {\"event\":\"goal\",\"steps\":10240,\"time\":\"…\"} für Benachrichtigungen mit „An Webhook senden“, zum Beispiel an Home Assistant, n8n oder deinen eigenen Server.
+= Save
+> Sichern
+= Age \($0)
+> Alter \($0)
+= Age not set
+> Alter nicht eingetragen
+= Sex
+> Geschlecht
+= Not set
+> Nicht angegeben
+= Female
+> Weiblich
+= Male
+> Männlich
+= Max heart rate \($0)
+> Maximalpuls \($0)
+= Max heart rate: estimated
+> Maximalpuls: geschätzt
+= Use estimate
+> Schätzung verwenden
+= Max heart rate is estimated as 208 − 0.7 × age (Tanaka et al., 2001) unless you set a measured value. Age and sex rank your VO₂max against population norms; sex is used only for that.
+> Der Maximalpuls wird als 208 − 0,7 × Alter geschätzt (Tanaka et al., 2001), außer du trägst einen gemessenen Wert ein. Alter und Geschlecht ordnen deine VO₂max ein, das Geschlecht wird nur dafür benutzt.
+= Importing…
+> Importiere …
+= Import from Apple Health
+> Aus Apple Health importieren
+= Reads the last 90 days of steps, sleep, resting heart rate, HRV and workouts. Pebble never writes to Health, and keeps each source separate.
++ This button doesn’t work with AltStore. The data comes from Google Health or the shortcuts “Health zu Pebble”. Each source is kept separate.
+> Der Knopf geht mit AltStore nicht. Die Daten kommen aus Google Health oder über die Kurzbefehle „Health zu Pebble“. Jede Quelle bleibt getrennt.
+= Source
+> Quelle
+= Remove imported history
+> Importierte Daten löschen
+= Listening…
+> Höre mit …
+= Listen for 2 minutes
+> 2 Minuten mithören
+= While listening, firmly double-tap the band a few times or take it off and on. Pebble records event names the band sends. Nothing is changed on the band.
+> Tipp währenddessen ein paar Mal fest doppelt aufs Armband oder leg es ab und wieder an. Pebble zeigt, welche Ereignisse es meldet. Am Armband wird nichts geändert.
+= Received
+> Empfangen
+= Band events
+> Armband-Ereignisse
+= Stored on this iPhone
+> Auf diesem iPhone gespeichert
+= Not imported
+> Nicht importiert
+= Import key file
+> Schlüsseldatei importieren
+= Your Air’s two device keys secure the Bluetooth session. They live in this iPhone’s Keychain, never leave the device, and aren’t in any backup.
+> Die zwei Schlüssel sichern die Bluetooth-Verbindung. Sie liegen im Schlüsselbund dieses iPhones, verlassen es nie und sind in keinem Backup.
+= Keys stored. You can delete the file you imported.
+> Schlüssel gespeichert. Du kannst die importierte Datei löschen.
+= That file doesn’t contain two valid Air device keys.
+> In der Datei stehen keine zwei gültigen Schlüssel.
+
+# App/Fitness.swift
+= Resting heart rate
+> Ruhepuls
+= Heart rate variability
+> Herzfrequenzvariabilität (HRV)
+= Steps
+> Schritte
+= Sleep timing
+> Schlafmitte
+~ case .restingPulse: return "Resting HR"
+> case .restingPulse: return T("Resting HR", "Ruhepuls")
+~ case .sleepHours: return "Sleep"
+> case .sleepHours: return T("Sleep", "Schlaf")
+= Timing
+> Schlafmitte
+= steps
+> Schritte
+= midpoint
+> Mitte
+= building baseline
+> noch zu wenig Daten
+= detraining
+> wenig
+= balanced
+> ausgewogen
+= high
+> hoch
+= spike
+> sehr hoch
+~ let labels = ["Very low", "Low", "Fair", "Good", "Excellent"]
+> let labels = Sprache.istDeutsch ? ["Sehr niedrig", "Niedrig", "Mittel", "Gut", "Sehr gut"] : ["Very low", "Low", "Fair", "Good", "Excellent"]
+= \(Int(hrv.recent)) vs \(Int(hrv.low))–\(Int(hrv.high)) ms
+> \(Int(hrv.recent)) (\(Int(hrv.low))–\(Int(hrv.high)) ms)
+= \(Int(rhr.recent)) vs \(Int(rhr.low))–\(Int(rhr.high)) bpm
+> \(Int(rhr.recent)) (\(Int(rhr.low))–\(Int(rhr.high)) bpm)
+~ String(format: "%.1f h of ~%.0f h", hours, input.sleepNeed)
+> String(format: T("%.1f h of ~%.0f h", "%.1f von ~%.0f h"), locale: Sprache.locale, hours, input.sleepNeed)
+= ±\(Int(reg)) min midpoint
+> ±\(Int(reg)) Min.
+
+# App/Alarms.swift
+= Once
+> Einmalig
+= Every day
+> Jeden Tag
+= Weekdays
+> Mo–Fr
+= Weekends
+> Sa, So
+~ let names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+> let names = Sprache.istDeutsch ? ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"] : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+# App/Alerts.swift
+= Single
+> Einfach
+= Double
+> Doppelt
+= Triple
+> Dreifach
+= Long gap
+> Lange Pause
+= Urgent
+> Dringend
+= Incoming calls
+> Eingehende Anrufe
+= Daily goal
+> Tagesziel
+= Step milestones
+> Schritt-Etappen
+= Move reminder
+> Bewegungserinnerung
+= Shortcuts
+> Kurzbefehle
+
+# App/AlertCenter.swift
+= \(pattern.title) buzz delivered
+> Vibriert (\(pattern.title))
+= Band unavailable · try again in a moment
+> Armband nicht erreichbar · versuch es gleich noch einmal
+= band
+> Armband
+= band unavailable
+> Armband nicht erreichbar
+= recorded
+> vermerkt
+= Goal reached
+> Tagesziel erreicht
+= \(goal.formatted()) steps today.
+> \(goal.formatted()) Schritte heute.
+= \((steps ?? 0).formatted()) steps
+> \((steps ?? 0).formatted()) Schritte
+= Another milestone today.
+> Wieder eine Etappe geschafft.
+= Time to move
+> Zeit für Bewegung
+= A short walk breaks up a long sitting stretch.
+> Du sitzt schon eine Weile. Geh ein paar Schritte.
+
+# App/AppStore.swift
+= Your saved library could not be opened. It has not been overwritten.
+> Die gespeicherten Daten ließen sich nicht öffnen. Sie wurden nicht überschrieben.
+= Couldn’t save your changes. Check available iPhone storage.
+> Konnte nicht speichern. Prüfe den freien Speicher.
+
+# App/HealthImport.swift
+= Apple Health isn’t available on this device.
+> Apple Health gibt es auf diesem Gerät nicht.
+= Nothing readable yet. Check Pebble’s access in the Health app.
+> Noch nichts lesbar. Prüfe in der Health-App, ob Pebble Zugriff hat.
+= Updated from Apple Health.
+> Aus Apple Health aktualisiert.
+= Apple Health import didn’t finish. Your history is unchanged.
++ Apple Health can’t be read directly with AltStore. The data comes from the shortcuts “Health zu Pebble”.
+> Direkt geht es mit AltStore nicht. Die Daten kommen über die Kurzbefehle „Health zu Pebble“.
+
+# App/LiveHeartRate.swift
+= No live heart rate. Turn on Share heart rate for your Air in Google Health, then try again.
+> Kein Live-Puls. Schalte in Google Health das Teilen der Herzfrequenz für dein Armband ein und versuch es noch einmal.
+= Bluetooth is unavailable.
+> Bluetooth ist nicht verfügbar.
+= Live heart rate stopped. Sharing may have ended.
+> Der Live-Puls wurde beendet. Vielleicht ist das Teilen aus.
+= Live heart rate paused. Check that sharing is still on.
+> Der Live-Puls pausiert. Prüfe, ob das Teilen noch an ist.
+
+# App/PebbleIntents.swift direkt
+= Pattern
+> Muster
+~ .single: "Single", .double: "Double", .triple: "Triple", .longGap: "Long gap", .urgent: "Urgent",
+> .single: "Einfach", .double: "Doppelt", .triple: "Dreifach", .longGap: "Lange Pause", .urgent: "Dringend",
+~ static var title: LocalizedStringResource = "Buzz Band"
+> static var title: LocalizedStringResource = "Armband vibrieren lassen"
+= Vibrates your Fitbit Air with a pattern.
+> Lässt dein Fitbit Air mit einem Muster vibrieren.
+= Buzz band with \(\.$pattern)
+> Armband vibrieren lassen: \(\.$pattern)
+= Buzzed your band.
+> Dein Armband hat vibriert.
+= Your band is busy or out of range.
+> Dein Armband ist beschäftigt oder zu weit weg.
+= Get Steps
+> Schritte abrufen
+= Reads today’s step count from your Fitbit Air.
+> Liest die heutigen Schritte von deinem Fitbit Air.
+= Couldn’t read steps right now.
+> Die Schritte sind gerade nicht lesbar.
+= \(steps.formatted()) steps today.
+> Heute \(steps.formatted()) Schritte.
+= Get Band Battery
+> Armband-Akku abrufen
+= Reads your Fitbit Air’s battery level.
+> Liest den Akkustand deines Fitbit Air.
+= Battery unavailable right now.
+> Der Akkustand ist gerade nicht lesbar.
+= Your band is at \(percent)%.
+> Dein Armband hat noch \(percent) %.
+~ shortTitle: "Buzz Band"
+> shortTitle: "Vibrieren"
+~ shortTitle: "Steps"
+> shortTitle: "Schritte"
+~ shortTitle: "Band Battery"
+> shortTitle: "Armband-Akku"
+~ phrases: ["Buzz my band with \(.applicationName)", "\(.applicationName) buzz"]
+> phrases: ["Armband vibrieren mit \(.applicationName)", "\(.applicationName) vibrieren", "\(.applicationName) buzz"]
+~ phrases: ["How many steps in \(.applicationName)", "\(.applicationName) steps"]
+> phrases: ["Wie viele Schritte in \(.applicationName)", "\(.applicationName) Schritte", "\(.applicationName) steps"]
+~ phrases: ["\(.applicationName) battery"]
+> phrases: ["\(.applicationName) Akku", "\(.applicationName) battery"]
+
+# App/Info.plist direkt
+= Pebble connects to your Fitbit Air to manage alarms, read activity and deliver vibration alerts.
+> Pebble verbindet sich mit deinem Fitbit Air, um Wecker zu stellen, Schritte zu lesen und es vibrieren zu lassen.
+= Pebble reads steps, sleep, resting heart rate, HRV, workouts and your age to show trends against your own usual range.
+> Pebble liest Schritte, Schlaf, Ruhepuls, HRV, Trainings und dein Alter, um Trends zu zeigen.
+= <key>CFBundleDisplayName</key>
+> <key>CFBundleDevelopmentRegion</key><string>de</string> <key>CFBundleLocalizations</key><array><string>de</string><string>en</string></array> <key>CFBundleDisplayName</key>
