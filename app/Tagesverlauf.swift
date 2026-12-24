@@ -1,4 +1,4 @@
-// Version 8 · Tagesansicht für Schlaf (Phasen der Nacht) und Puls (Kurve über den Tag): Zusatz zu Pebble (Stand ac1b90f)
+// Version 9 · Tagesansicht für Schlaf (Phasen der Nacht) und Puls (Kurve über den Tag): Zusatz zu Pebble (Stand ac1b90f)
 //
 // Pebble speichert je Tag nur eine Zahl. Hier liegt der Verlauf in einer eigenen Datei „tagesverlauf.json“, damit an
 // Pebbles Daten nichts kaputtgehen kann. Woher die Werte kommen:
@@ -263,8 +263,10 @@ final class Tagesverlauf: ObservableObject {
     /// Merkt sich Puls und Akkustand, die das Armband beim Aktualisieren meldet (aufgerufen beim App-Start).
     func starten() {
         guard abos.isEmpty else { return }
-        Services.shared.band.$activity.compactMap { $0 }.sink { [weak self] messung in
+        Services.shared.band.$activity.compactMap { $0 }.receive(on: DispatchQueue.main).sink { [weak self] messung in
             guard let self, !Services.shared.band.preview, messung.reliableHeartRate, let bpm = messung.heartRate else { return }
+            // Mit Google nicht: Ein Momentwert sähe zwischen den 5-Minuten-Mittelwerten wie ein Ausschlag aus.
+            guard !MainActor.assumeIsolated({ GoogleHealth.shared.verbunden }) else { return }
             // Nur Lücken füllen: Der Kurzbefehl liefert für dieselben 5 Minuten den genaueren Mittelwert.
             let k = Int(messung.readAt.timeIntervalSince1970 / Verlaufsdaten.raster)
             if self.daten.puls[k] == nil { self.aendern { $0.puls[k] = bpm } }
@@ -805,4 +807,4 @@ struct PulsTagAnsicht: View {
         punkte.min { abs($0.zeit.timeIntervalSince(zeit)) < abs($1.zeit.timeIntervalSince(zeit)) }
     }
 }
-// Ende Version 8
+// Ende Version 9
