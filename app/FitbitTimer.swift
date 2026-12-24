@@ -45,9 +45,11 @@ enum FitbitTimer {
         set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: schluessel) }
     }
 
-    /// Laufende Timer (noch nicht fällig), nach Zeit geordnet.
+    /// Laufende Timer (noch nicht fällig), nach Zeit geordnet. Wer den Wecker in der Liste oder in Google Health löscht
+    /// oder ausschaltet, beendet damit auch den Timer.
     static var laufend: [FitbitTimerEintrag] {
-        eintraege.filter { $0.faellig > Date() }.sorted { $0.faellig < $1.faellig }
+        let liste = Services.shared.band.alarms
+        return eintraege.filter { $0.faellig > Date() && (liste == nil || weckerZu($0, in: liste)?.enabled == true) }.sorted { $0.faellig < $1.faellig }
     }
 
     static func uhrzeit(_ datum: Date) -> String {
