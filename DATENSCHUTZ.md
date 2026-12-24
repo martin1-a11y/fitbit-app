@@ -11,4 +11,4 @@ Herzfrequenzvariabilität und Schritte. Die App ruft sie direkt von Google ab un
 - **Löschen:** Armband → Google Health → **Abmelden** beendet den Zugriff. Die gespeicherten Werte verschwinden mit dem Löschen der App.
   Den Zugriff kann man auch unter [myaccount.google.com/connections](https://myaccount.google.com/connections) entziehen.
 
-Fragen: über die [Issues](https://github.com/martin1-a11y/fitbit-app/issues) dieses Repos.
+Fragen gern über die [Issues](https://github.com/martin1-a11y/fitbit-app/issues) dieses Repos.
