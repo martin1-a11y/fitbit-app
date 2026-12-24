@@ -1,4 +1,4 @@
-# Version 2 · Schreibt die AltStore-Quelle altstore.json (Katalog: welche Version gibt es, wo liegt die .ipa).
+# Version 3 · Schreibt die AltStore-Quelle altstore.json (Katalog: welche Version gibt es, wo liegt die .ipa).
 # Aufruf (im Bauauftrag):  python3 bau/quelle.py <Pebble.app> <Fitbit-App.ipa> <Build-Nr> <Release-Tag>
 # AltStore installiert nur, wenn alle Berechtigungen der App hier aufgeführt sind – darum liest das
 # Skript sie direkt aus der gebauten App (Info.plist + Signatur), statt sie von Hand zu pflegen.
@@ -6,7 +6,7 @@ import json, os, plistlib, subprocess, sys, datetime
 from pathlib import Path
 
 app, ipa, nr, tag = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
-repo = os.environ.get("GITHUB_REPOSITORY", "martin1-a11y/fitbit-app")
+repo = "martin1-a11y/fitbit-app"  # feste Adresse, die in AltStore eingetragen ist
 info = plistlib.loads(Path(app, "Info.plist").read_bytes())
 roh = subprocess.run(["codesign", "-d", "--entitlements", ":-", app], capture_output=True).stdout
 rechte = sorted(plistlib.loads(roh).keys()) if roh.strip() else []
@@ -43,4 +43,4 @@ quelle = {
 }
 datei.write_text(json.dumps(quelle, ensure_ascii=False, indent=2) + "\n")
 print(f"altstore.json: Version {neu['version']} (Build {neu['buildVersion']}), Rechte {rechte}, Datenschutz {sorted(privat)}")
-# Ende Version 2
+# Ende Version 3
