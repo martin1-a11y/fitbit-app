@@ -152,11 +152,14 @@ struct Trainingspuls {
 
     var schnitt: Int? { punkte.isEmpty ? nil : Int((punkte.map(\.bpm).reduce(0, +) / Double(punkte.count)).rounded()) }
     var hoechster: Int? { punkte.map(\.hoch).max().map { Int($0.rounded()) } }
-    /// Sekunden je Zone aus den Minutenwerten
+    /// Sekunden je Zone. Es zählt der Schnitt jeder Minute, einzelne Ausschläge machen also noch keine Zone.
     var zonen: [Double]? {
-        guard let grenzen, !punkte.isEmpty else { return nil }
+        guard let grenzen, let beginn = punkte.first?.zeit else { return nil }
         var sekunden = [Double](repeating: 0, count: 4)
-        for p in punkte { sekunden[grenzen.filter { p.bpm >= $0 }.count] += 60 }
+        for minute in Dictionary(grouping: punkte, by: { Int($0.zeit.timeIntervalSince(beginn) / 60) }).values {
+            let bpm = minute.map(\.bpm).reduce(0, +) / Double(minute.count)
+            sekunden[grenzen.filter { bpm >= $0 }.count] += 60
+        }
         return sekunden
     }
 }
@@ -391,7 +394,7 @@ struct TrainingSeite: View {
             }
             if let puls, !puls.punkte.isEmpty {
                 TrainingspulsDiagramm(von: e.date, bis: e.ende, puls: puls, gewaehlt: gewaehlt)
-                    .frame(height: 220).padding(.top, 12)
+                    .frame(height: 240).padding(.top, 12)
                     .tagWaehlen { zeit in gewaehlt = zeit.flatMap { naechster(puls.punkte, $0) } } antippen: { zeit in
                         let n = naechster(puls.punkte, zeit)
                         gewaehlt = gewaehlt?.zeit == n?.zeit ? nil : n
@@ -486,10 +489,14 @@ private struct TrainingspulsDiagramm: View {
     let puls: Trainingspuls
     let gewaehlt: Trainingspuls.Punkt?
 
-    private var unten: Double { max(0, ((puls.punkte.map(\.bpm).min() ?? 60) / 20).rounded(.down) * 20 - 10) }
-    private var oben: Double { ((puls.punkte.map(\.bpm).max() ?? 160) / 20).rounded(.up) * 20 + 10 }
-    private var grenzen: [(wert: Double, farbe: Color)] {
-        zip(puls.grenzen ?? [], Zone.farben.dropFirst()).map { ($0, $1) }.filter { $0.0 > unten && $0.0 < oben }
+    /// Feste Einteilung ab 30 bis über die höchste Zone wie bei Google Health, damit sich Trainings vergleichen lassen.
+    private let unten: Double = 30
+    private var oben: Double { max((puls.grenzen?.last ?? 175) + 6, (puls.punkte.map(\.bpm).max() ?? 0) + 6) }
+    private var grenzen: [(wert: Double, farbe: Color)] { zip(puls.grenzen ?? [], Zone.farben.dropFirst()).map { ($0, $1) } }
+    /// Rechts stehen die Zonengrenzen, dazu 30 und 80, wenn dort Platz ist.
+    private var marken: [Double] {
+        guard let g = puls.grenzen else { return [30, 60, 90, 120, 150, 180].filter { $0 < oben } }
+        return [30, 80].filter { m in g.allSatisfy { abs($0 - m) > 10 } } + g
     }
     private func farbe(_ bpm: Double) -> Color {
         guard let g = puls.grenzen else { return Tone.heart }
@@ -506,20 +513,20 @@ private struct TrainingspulsDiagramm: View {
         stufen.append(.init(color: stufen.last!.color, location: 1))
         return LinearGradient(stops: stufen, startPoint: .bottom, endPoint: .top)
     }
+    /// Beginn, Ende und drei Zeiten dazwischen, bei kurzen Trainings nur eine.
     private var zeiten: [Date] {
-        let dauer = bis.timeIntervalSince(von)
-        return [0.0, 1.0 / 3, 2.0 / 3].map { von.addingTimeInterval(dauer * $0) }
+        let dauer = bis.timeIntervalSince(von), teile = dauer < 600 ? 2 : 4
+        return (0...teile).map { von.addingTimeInterval(dauer * Double($0) / Double(teile)) }
     }
 
     var body: some View {
-        let marken = Array(stride(from: (unten / 20).rounded(.up) * 20, through: oben, by: 20))
         Chart {
             ForEach(grenzen, id: \.wert) { g in
-                RuleMark(y: .value("Grenze", g.wert)).foregroundStyle(g.farbe.opacity(0.6)).lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 4]))
+                RuleMark(y: .value("Grenze", g.wert)).foregroundStyle(g.farbe.opacity(0.8)).lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [0.1, 5]))
             }
             ForEach(puls.punkte) { p in
                 LineMark(x: .value("Zeit", p.zeit), y: .value("bpm", p.bpm), series: .value("Stück", p.stueck))
-                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    .lineStyle(StrokeStyle(lineWidth: puls.punkte.count > 200 ? 1.5 : 2, lineCap: .round, lineJoin: .round))
             }
             .foregroundStyle(verlauf).alignsMarkStylesWithPlotArea()
             if let gewaehlt {
@@ -530,16 +537,19 @@ private struct TrainingspulsDiagramm: View {
         .chartXScale(domain: von...bis)
         .chartYScale(domain: unten...oben)
         .chartYAxis {
-            AxisMarks(position: .trailing, values: marken) { _ in
-                AxisGridLine().foregroundStyle(Tone.hairline)
-                AxisValueLabel().font(.caption2).foregroundStyle(Tone.ink2)
+            AxisMarks(position: .trailing, values: marken) { wert in
+                if let v = wert.as(Double.self), !(puls.grenzen ?? []).contains(v) { AxisGridLine().foregroundStyle(Tone.hairline) }
+                AxisValueLabel(collisionResolution: .disabled) {
+                    if let v = wert.as(Double.self) { Text("\(Int(v))").font(.caption2).monospacedDigit().foregroundStyle(Tone.ink2) }
+                }
             }
         }
         .chartXAxis {
             AxisMarks(values: zeiten) { wert in
                 AxisGridLine().foregroundStyle(Tone.hairline)
-                AxisValueLabel(anchor: .topLeading, collisionResolution: .disabled) {
-                    if let d = wert.as(Date.self) { Text(uhrzeit(d)).font(.caption2).foregroundStyle(Tone.ink2) }
+                // Erste und letzte Zeit nach innen gerückt, sonst schneidet der Rand sie ab
+                AxisValueLabel(anchor: wert.index == 0 ? .topLeading : wert.index == wert.count - 1 ? .topTrailing : .top, collisionResolution: .disabled) {
+                    if let d = wert.as(Date.self) { Text(uhrzeit(d)).font(.caption2).monospacedDigit().foregroundStyle(Tone.ink2).fixedSize() }
                 }
             }
         }

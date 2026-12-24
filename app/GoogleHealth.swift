@@ -1,4 +1,4 @@
-// Version 2 · Direkt von Google Health, ohne Apple Health und Kurzbefehl: Zusatz zu Pebble (Stand ac1b90f)
+// Version 3 · Direkt von Google Health, ohne Apple Health und Kurzbefehl: Zusatz zu Pebble (Stand ac1b90f)
 //
 // Google Health API v4 (https://developers.google.com/health). Holt Schlaf mit Phasen und kurzen Wachmomenten, Puls je
 // 5 Minuten, Ruhepuls, HRV, Schritte und Trainings (weiter in Training.swift). Nur lesen, es wird nichts zu Google geschickt.
@@ -234,9 +234,11 @@ private struct GoogleAbruf {
                                   zonen: w?.heartRateZoneDurations.map { [sekunden($0.lightTime), sekunden($0.moderateTime), sekunden($0.vigorousTime), sekunden($0.peakTime)] })
         }
     }
-    /// Puls je Minute für ein Training.
+    /// Puls für ein Training alle 10 Sekunden, so fein wie in der Google-Health-App (Minutenwerte bügeln die Spitzen glatt).
+    /// Bei sehr langen Trainings gröber, damit höchstens rund 1100 Punkte zu zeichnen sind.
     func genauerPuls(von: Date, bis: Date) async throws -> [Trainingspuls.Punkt] {
-        let werte = try await summen("heart-rate", "rollUp", ["range": ["startTime": Self.text(von), "endTime": Self.text(bis)], "windowSize": "60s", "pageSize": 5000])
+        let fenster = max(10, Int((bis.timeIntervalSince(von) / 11000).rounded(.up)) * 10)
+        let werte = try await summen("heart-rate", "rollUp", ["range": ["startTime": Self.text(von), "endTime": Self.text(bis)], "windowSize": "\(fenster)s", "pageSize": 5000])
             .compactMap { s -> (Date, Double, Double)? in
                 guard let zeit = Self.zeit(s.startTime), let bpm = s.heartRate?.beatsPerMinuteAvg?.wert, (25...240).contains(bpm) else { return nil }
                 return (zeit, bpm, s.heartRate?.beatsPerMinuteMax?.wert ?? bpm)
@@ -683,4 +685,4 @@ struct GoogleHealthSeite: View {
         }
     }
 }
-// Ende Version 2
+// Ende Version 3

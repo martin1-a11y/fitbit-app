@@ -33,7 +33,7 @@ Antworten, Commit-Nachrichten und Code-Kommentare auf Deutsch.
 - `app/Gewicht.swift`: Gewicht zum Selbsteintragen (`fitbitTimer.gewicht`, je Tag ein Wert in kg), Kachel in `Startseite.swift`. Der Akku steht zusätzlich oben rechts auf „Heute“.
 - `app/Training.swift`: Trainings von Google (`exercise`) werden Einheiten (Pebbles `WorkoutEntry`, Quelle „Google Health“), getrennt von Gym und Habits (Wunsch des
   Nutzers). Rohdaten in `Verlaufsdaten.trainings`; der Vergleich damit bewahrt, was der Nutzer ändert oder löscht. Gehen nur auf Wunsch. Dazu die Seite je
-  Training (`TrainingSeite`) mit Puls je Minute und Zonen, auch für selbst gestartete Einheiten.
+  Training (`TrainingSeite`) mit Puls alle 10 Sekunden (Skala und Linien wie in Google Health) und Zonen, auch für selbst gestartete Einheiten.
 - `app/KurzbefehlHealth.swift` (Ersatzweg): nimmt Werte aus Apple Health vom Kurzbefehl „Health zu Pebble“ entgegen.
 - `app/Tagesverlauf.swift`: Schlafphasen und Pulskurve je Tag (eigene Datei `tagesverlauf.json`, 90 Tage), Akkustand (optional, neue Felder dort
   immer optional, sonst wird die alte Datei verworfen) und die Tagesansichten unter Trends. Das Armband liefert je Abruf nur einen Pulswert, die Kurve kommt von Google oder per Kurzbefehl

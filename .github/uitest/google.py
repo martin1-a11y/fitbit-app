@@ -78,11 +78,11 @@ class H(BaseHTTPRequestHandler):
         art, was = re.fullmatch(r"/v4/users/me/dataTypes/([a-z-]+)/dataPoints:(\w+)", self.path).groups(); pruefe(M[was]["request"]["$ref"], k)
         if was == "rollUp":
             p = lambda s: datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc); a, b = p(k["range"]["startTime"]), p(k["range"]["endTime"])
-            assert art == "heart-rate" and b - a <= timedelta(days=14) and k["windowSize"] in ("300s", "60s"); fenster = int(k["windowSize"][:-1]); assert fenster == 60 or a.timestamp() % 300 == 0; o = []
+            assert art == "heart-rate" and b - a <= timedelta(days=14) and k["windowSize"] in ("300s", "10s"); fenster = int(k["windowSize"][:-1]); assert fenster == 10 or a.timestamp() % 300 == 0; o = []
             while a < b:
                 h = a.astimezone(TZ).hour; x = a.timestamp() / 60; bpm = (52 if h < 7 else 74) + a.minute / 9
                 for t, p in TR:
-                    if t <= a < datetime.strptime(p["exercise"]["interval"]["endTime"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc): bpm = int(p["exercise"]["metricsSummary"]["averageHeartRateBeatsPerMinute"]) + 18 * math.sin(x / 4) + 12 * math.sin(x / 1.7)
+                    if t <= a < datetime.strptime(p["exercise"]["interval"]["endTime"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc): bpm = int(p["exercise"]["metricsSummary"]["averageHeartRateBeatsPerMinute"]) + 16 * math.sin(x / 4) + 14 * math.sin(x / 1.1) + (9 * math.sin(x * 5) if fenster == 10 else 0)
                 o.append({"startTime": z(a), "endTime": z(a + timedelta(seconds=fenster)), "heartRate": {"beatsPerMinuteAvg": bpm, "beatsPerMinuteMax": bpm + 5, "beatsPerMinuteMin": bpm - 5}}); a += timedelta(seconds=fenster)
             off = int(k.get("pageToken", 0)); r = {"rollupDataPoints": o[off:off + k["pageSize"]]}
             if off + k["pageSize"] < len(o): r["nextPageToken"] = str(off + k["pageSize"])
