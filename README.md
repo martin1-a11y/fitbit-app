@@ -92,7 +92,9 @@ Kachel ein. Der Akku steht auch oben rechts, Antippen zeigt den Verlauf. Die Akk
 - **Tag:** Trends → Schlaf → **Tag** zeigt die Schlafphasen der Nacht, Trends → **Puls** die Kurve über den Tag. Antippen oder halten und ziehen
   zeigt den einzelnen Abschnitt bzw. Wert. Gespeichert werden 90 Tage.
 - **Trainings:** Was Google Health erkennt oder was du dort einträgst, steht in der Pulskurve und unter **Training → Einheiten**. Antippen zeigt
-  Dauer, Kalorien, Puls je Minute und die Zeit je Zone. Zeiten kannst du anpassen, das bleibt auch nach dem nächsten Abruf so. Gehen ist
+  Dauer, Kalorien, Puls je Minute und die Zeit je Zone. Zeiten kannst du anpassen, das bleibt auch nach dem nächsten Abruf so. Bei selbst
+  gestarteten Einheiten gelten deine Zeiten, Kalorien und Strecke kommen von Google dazu, darunter
+  steht, von wann bis wann Google gemessen hat. Gehen ist
   zuerst aus: **Armband → Google Health → Auch Gehen übernehmen**.
 - **Schlafqualität** (unter der Nacht): Unterbrechungen und vollständiges Aufwachen zählen wie bei Google Health ab 5 Minuten wach. Den Wert
   „Fester Schlaf“ gibt Google nicht weiter, er ist aus Tief + REM geschätzt („ca.“), „Unruhe“ gibt es nur mit Google Health direkt.

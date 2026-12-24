@@ -1,9 +1,9 @@
-// Version 2 · Trainings von Google Health und die Seite zu einem Training: Zusatz zu Pebble (Stand ac1b90f)
+// Version 3 · Trainings von Google Health und die Seite zu einem Training: Zusatz zu Pebble (Stand ac1b90f)
 //
 // Google erkennt Trainings selbst oder man trägt sie dort ein. Beides landet hier unter „Einheiten“ (WorkoutEntry), getrennt von Gym und Habits.
 // - Googles Rohdaten liegen in Verlaufsdaten.trainings, die Einheit selbst in Pebbles Daten. Der Vergleich beider zeigt, was der Nutzer
 //   geändert oder gelöscht hat. Das bleibt bei jedem neuen Abruf so.
-// - Selbst gestartete Einheiten gewinnen: Hat Google dasselbe Training erkannt, entsteht keine zweite Einheit.
+// - Selbst gestartete Einheiten gewinnen: Hat Google dasselbe Training erkannt, entsteht keine zweite Einheit, Kalorien und Strecke kommen von Google dazu.
 // - Gehen wird nur auf Wunsch übernommen (Armband → Google Health).
 
 import Charts
@@ -36,6 +36,30 @@ struct GoogleTraining: Codable, Equatable {
     var minuten: Double { max(1, (ende.timeIntervalSince(start) / 60).rounded()) }
     var einheit: WorkoutEntry {
         WorkoutEntry(id: uuid, date: start, activity: Trainingsart.name(art), minutes: minuten, effort: nil, note: "", source: "Google Health", averageHeartRate: schnitt)
+    }
+    /// Googles Trainings während einer selbst gestarteten Einheit, nach Beginn sortiert. Überschneiden sich zwei, zählt nur das längere.
+    static func erkannt(_ e: WorkoutEntry, _ alle: [GoogleTraining]) -> [GoogleTraining] {
+        guard e.source == "Manual" else { return [] }
+        var teile: [GoogleTraining] = []
+        for g in alle.filter({ e.gleich($0.start, $0.ende) }).sorted(by: { $0.gemeinsam(e) > $1.gemeinsam(e) })
+        where !teile.contains(where: { $0.start < g.ende && g.start < $0.ende }) { teile.append(g) }
+        return teile.sorted { $0.start < $1.start }
+    }
+    private func gemeinsam(_ e: WorkoutEntry) -> Double { max(0, min(e.ende, ende).timeIntervalSince(max(e.date, start))) }
+
+    /// Kalorien, Strecke usw. daraus zusammengezählt. Durchschnitt und Zonen fehlen
+    /// absichtlich, die rechnet die Seite aus dem Puls der eigenen Zeit. nil = Google deckt höchstens die Hälfte der Einheit ab.
+    static func ergaenzung(_ e: WorkoutEntry, _ alle: [GoogleTraining]) -> GoogleTraining? {
+        let teile = erkannt(e, alle)
+        guard var summe = teile.first, teile.map { $0.gemeinsam(e) }.reduce(0, +) > 0.5 * e.minutes * 60 else { return nil }
+        for g in teile.dropFirst() {
+            func plus<Z: AdditiveArithmetic>(_ a: Z?, _ b: Z?) -> Z? { a == nil && b == nil ? nil : (a ?? .zero) + (b ?? .zero) }
+            summe.kcal = plus(summe.kcal, g.kcal); summe.meter = plus(summe.meter, g.meter)
+            summe.schritte = plus(summe.schritte, g.schritte); summe.zonenminuten = plus(summe.zonenminuten, g.zonenminuten)
+            summe.ende += g.ende.timeIntervalSince(g.start)  // nur die Dauer zählt
+        }
+        summe.schnitt = nil; summe.zonen = nil
+        return summe
     }
     func unveraendert(_ e: WorkoutEntry) -> Bool { abs(e.date.timeIntervalSince(start)) < 1 && abs(e.minutes - minuten) < 0.01 && e.activity == Trainingsart.name(art) }
 }
@@ -327,8 +351,20 @@ struct TrainingSeite: View {
         guard !library.preview else { return nil }
         let alle = verlauf.daten.trainings ?? []
         if let eigenes = alle.first(where: { $0.uuid == e.id }) { return abs(e.date.timeIntervalSince(eigenes.start)) < 1 && abs(e.minutes - eigenes.minuten) < 0.01 ? eigenes : nil }
-        // Selbst gestartet und bei Google erkannt: nur wenn die Zeiten fast gleich sind
-        return alle.first { abs($0.start.timeIntervalSince(e.date)) < 300 && abs($0.ende.timeIntervalSince(e.ende)) < 300 }
+        // Selbst gestartet und bei Google erkannt: fast gleiche Zeiten ganz übernehmen, sonst Kalorien, Strecke usw. dazunehmen
+        return alle.first { abs($0.start.timeIntervalSince(e.date)) < 300 && abs($0.ende.timeIntervalSince(e.ende)) < 300 } ?? GoogleTraining.ergaenzung(e, alle)
+    }
+
+    /// Von wann bis wann Google gemessen hat, wenn das nicht sowieso die Zeiten der Einheit sind.
+    private func googleZeiten(_ e: WorkoutEntry, _ g: GoogleTraining?) -> String? {
+        guard !library.preview else { return nil }
+        let alle = verlauf.daten.trainings ?? []
+        let teile: [GoogleTraining]
+        if let eigenes = alle.first(where: { $0.uuid == e.id }) { teile = g == nil ? [eigenes] : [] } else { teile = GoogleTraining.erkannt(e, alle) }
+        guard !teile.isEmpty else { return nil }
+        let zeiten = teile.map { "\(uhrzeit($0.start))–\(uhrzeit($0.ende))" }.joined(separator: ", ")
+        return g == nil ? T("Google detected \(zeiten). Its calories don’t match your times and are left out.", "Google hat \(zeiten) erkannt. Die Kalorien passen nicht zu deinen Zeiten und fehlen deshalb.")
+            : T("Google measured \(zeiten). Calories and distance are for that time.", "Google hat \(zeiten) gemessen. Kalorien und Strecke gelten für diese Zeit.")
     }
 
     // MARK: Kopf
@@ -361,6 +397,7 @@ struct TrainingSeite: View {
                 }
                 .padding(.top, 16)
             }
+            if let text = googleZeiten(e, g) { Text(text).font(.footnote).foregroundStyle(Tone.ink2).fixedSize(horizontal: false, vertical: true).padding(.top, 12) }
         }
     }
     private func werte(_ e: WorkoutEntry, _ g: GoogleTraining?) -> [Wert] {
@@ -374,7 +411,8 @@ struct TrainingSeite: View {
             if let m = g?.meter, m >= 100 {
                 liste.append(Wert(name: T("Distance", "Strecke"), zahl: (m / 1000).formatted(.number.precision(.fractionLength(2)).locale(Sprache.locale)), einheit: "km"))
                 if e.activity != "Ride" {
-                    let tempo = Int((e.minutes * 60 / (m / 1000)).rounded())
+                    // Strecke und Dauer aus derselben Messung, sonst stimmt das Tempo nicht
+                    let tempo = Int(((g?.minuten ?? e.minutes) * 60 / (m / 1000)).rounded())
                     liste.append(Wert(name: T("Pace", "Tempo"), zahl: String(format: "%d:%02d", tempo / 60, tempo % 60), einheit: "/km"))
                 }
             }
@@ -556,4 +594,4 @@ private struct TrainingspulsDiagramm: View {
         .accessibilityLabel(T("Heart rate during the session", "Puls während des Trainings"))
     }
 }
-// Ende Version 2
+// Ende Version 3
