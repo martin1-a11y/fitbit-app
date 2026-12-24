@@ -26,7 +26,8 @@ Antworten, Commit-Nachrichten und Code-Kommentare auf Deutsch.
 
 ## Aufbau
 - `app/FitbitTimer.swift`: Siri-Aktionen. Einmaliger Wecker auf dem Armband (jetzt + N min), weil iOS wartende Kurzbefehle bei
-  gesperrtem iPhone abbricht. Nur selbst angelegte Wecker anfassen. Kein eigenes `AppShortcutsProvider` (Pebble hat eins).
+  gesperrtem iPhone abbricht. Nur selbst angelegte Wecker anfassen. Abgelaufene werden beim nächsten Start
+  wiederverwendet, sonst von `aufraeumen` gelöscht. `WeckerLoescher` löscht mehrere in einer Verbindung (Umbau an Pebbles `BandConnection` in `einbauen.sh`). Kein eigenes `AppShortcutsProvider` (Pebble hat eins).
 - `app/GoogleHealth.swift`: holt Schlaf, Puls, Ruhepuls, HRV und Schritte direkt von der Google Health API (Hauptweg, Quelle `google`).
   Client-ID gibt der Nutzer in der App ein, sie steht nie im Repo.
 - `app/LivePuls.swift`: Live-Puls in der Puls-Kachel und auf ihrer Seite, nicht unter „Trends“ (Wunsch des Nutzers). Braucht „Herzfrequenz teilen“ in Google Health.

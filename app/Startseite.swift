@@ -212,6 +212,8 @@ struct TodayScreen: View {
             .sheet(isPresented: $methods) { NavigationStack { MethodsScreen() } }
             .fullScreenCover(isPresented: $sessionOpen) { SessionScreen() }
         }
+        .onAppear { FitbitTimer.aufraeumen() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in FitbitTimer.aufraeumen() }
         .onChange(of: felder) { _, neu in UserDefaults.standard.set(Feld.text(neu), forKey: Feld.schluessel) }
         .sensoryFeedback(.impact(weight: .light), trigger: felder)
         .sensoryFeedback(.impact(weight: .medium), trigger: gezogen) { _, neu in neu != nil }
@@ -1418,7 +1420,11 @@ private struct WeckerKachel: View {
         minuten = min(Self.hoechstens, max(1, neu))
     }
     nonisolated static func text(_ m: Int) -> (zahl: String, einheit: String) { m < 60 ? ("\(m)", "min") : ("\(m / 60):" + String(format: "%02d", m % 60), T("h", "Std.")) }
-    nonisolated static func rest(_ e: FitbitTimerEintrag) -> Int { max(1, Int((e.faellig.timeIntervalSinceNow / 60).rounded(.up))) }
+    /// Restzeit zum Runterzählen: „9:58“ oder „1:09:58“
+    nonisolated static func rest(_ e: FitbitTimerEintrag) -> (zahl: String, einheit: String) {
+        let s = max(0, Int(e.faellig.timeIntervalSinceNow.rounded(.up)))
+        return ((s < 3600 ? "\(s / 60)" : "\(s / 3600):" + String(format: "%02d", s / 60 % 60)) + String(format: ":%02d", s % 60), "")
+    }
 }
 
 /// Startet die gewählte Zeit. Läuft schon ein Timer, beendet derselbe Knopf ihn.
@@ -1442,9 +1448,9 @@ private struct TimerKachel: View {
     @ObservedObject private var timer = TimerSteuerung.shared
     let breit: Bool
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 15)) { _ in
+        TimelineView(.periodic(from: .now, by: FitbitTimer.laufend.isEmpty ? 15 : 1)) { _ in
             let naechster = FitbitTimer.laufend.first
-            let zeit = TimerSteuerung.text(naechster.map(TimerSteuerung.rest) ?? timer.minuten)
+            let zeit = naechster.map(TimerSteuerung.rest) ?? TimerSteuerung.text(timer.minuten)
             KachelKarte(art: .timer, breit: breit) {
                 HStack {
                     KachelZahl(zahl: zeit.zahl, einheit: zeit.einheit, groesse: breit ? 40 : 32)
@@ -1492,13 +1498,13 @@ private struct TimerSeite: View {
     @ObservedObject private var timer = TimerSteuerung.shared
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 15)) { _ in
+        TimelineView(.periodic(from: .now, by: FitbitTimer.laufend.isEmpty ? 15 : 1)) { _ in
             let liste = FitbitTimer.laufend
             if !liste.isEmpty {
                 Card {
                     Eyebrow(T("Running", "Läuft"))
                     ForEach(liste, id: \.id) { e in
-                        let zeit = TimerSteuerung.text(TimerSteuerung.rest(e))
+                        let zeit = TimerSteuerung.rest(e)
                         HStack(alignment: .firstTextBaseline) {
                             KachelZahl(zahl: zeit.zahl, einheit: zeit.einheit)
                             Spacer()
@@ -1970,9 +1976,9 @@ private struct FlacheKachel: View {
 private struct FlacherTimer: View {
     @ObservedObject private var timer = TimerSteuerung.shared
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 15)) { _ in
+        TimelineView(.periodic(from: .now, by: FitbitTimer.laufend.isEmpty ? 15 : 1)) { _ in
             let naechster = FitbitTimer.laufend.first
-            let zeit = TimerSteuerung.text(naechster.map(TimerSteuerung.rest) ?? timer.minuten)
+            let zeit = naechster.map(TimerSteuerung.rest) ?? TimerSteuerung.text(timer.minuten)
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 5) {

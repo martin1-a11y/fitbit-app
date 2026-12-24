@@ -1,4 +1,4 @@
-// Version 2 · Fitbit-Timer: Zusatz zu Pebble (github.com/medpar/pebble, Stand ac1b90f)
+// Version 3 · Fitbit-Timer: Zusatz zu Pebble (github.com/medpar/pebble, Stand ac1b90f)
 //
 // Idee: Statt dass das iPhone wartet und dann einen Vibrationsbefehl schickt
 // (iOS bremst wartende Kurzbefehle bei gesperrtem iPhone aus), legt diese
@@ -7,7 +7,8 @@
 // (Vom Nutzer am 15.11.2026 getestet: einmaliger Wecker aus Google Health,
 // Bluetooth sofort aus → Armband vibrierte pünktlich.)
 //
-// Nur diese Datei kommt dazu, Pebble selbst bleibt unverändert. Die Aktionen
+// Abgelaufene Timer-Wecker werden beim nächsten Start sofort wiederverwendet und
+// sonst von selbst gelöscht (`aufraeumen`), auf das Armband passen nur 8. Die Aktionen
 // erscheinen automatisch in der Kurzbefehle-App unter „Pebble“.
 //
 // Sicherheit: Die App merkt sich die Kennungen der Wecker, die SIE angelegt
@@ -30,10 +31,10 @@ struct FitbitTimerEintrag: Codable {
 @MainActor
 enum FitbitTimer {
     private static let schluessel = "fitbitTimer.timers"
-    /// Nicht dabei gedrückt (Doppeltippen) → das Armband meldet sich nach
-    /// 9 Minuten erneut. So lange gilt ein abgelaufener Timer noch als „aktiv“
-    /// und wird nicht wiederverwendet.
-    private static let nachlauf: TimeInterval = 30 * 60
+    /// Nicht doppelt getippt → das Armband meldet sich nach 9 Minuten erneut. Erst danach räumt die App von selbst auf.
+    /// Startet der Nutzer einen neuen Timer, wird der alte Wecker dagegen sofort wiederverwendet.
+    private static let nachlauf: TimeInterval = 10 * 60
+    private static var letztesAufraeumen = Date.distantPast
 
     static var eintraege: [FitbitTimerEintrag] {
         get {
@@ -83,21 +84,17 @@ enum FitbitTimer {
         let teile = Calendar.current.dateComponents([.hour, .minute], from: faellig)
         let hour = teile.hour ?? 0, minute = teile.minute ?? 0
 
-        // 1. Alten, abgelaufenen Timer-Wecker wiederverwenden (hält die Weckerliste klein).
-        //    Liegt der letzte Abruf vor seiner Fälligkeit, könnte das Armband ihn
-        //    inzwischen selbst ausgeschaltet haben → erst frisch lesen.
-        let alt = eintraege.filter { $0.faellig.addingTimeInterval(nachlauf) < Date() }
-        if let erster = alt.first, (band.lastRead ?? .distantPast) < erster.faellig.addingTimeInterval(nachlauf) {
-            _ = await band.run { band.start() }
-            _ = await band.waitUntilIdle(seconds: 10)
-        }
-        var ok = false
+        // 1. Abgelaufenen Timer-Wecker umstellen statt einen neuen anzulegen
         var id: UInt64?
-        if let wieder = alt.compactMap({ e in weckerZu(e, in: band.alarms).map { (e, $0) } }).first {
-            ok = await band.run { band.save(wieder.1, hour: hour, minute: minute, enabled: true, smartWake: false) }
-            if ok { id = wieder.1.id }
+        func wiederverwenden() async -> Bool {
+            let frei = eintraege.filter { $0.faellig.addingTimeInterval(30) < Date() }
+            guard let wecker = frei.compactMap({ weckerZu($0, in: band.alarms) }).first else { return false }
+            let ok = await band.run { band.save(wecker, hour: hour, minute: minute, enabled: true, smartWake: false) }
+            if ok { id = wecker.id }
             _ = await band.waitUntilIdle(seconds: 10)
+            return ok
         }
+        var ok = await wiederverwenden()
 
         // 2. Sonst neuen einmaligen Wecker anlegen.
         if !ok {
@@ -108,7 +105,10 @@ enum FitbitTimer {
                 let neu = (band.alarms?.alarms ?? []).filter { !$0.recurring && $0.hour == hour && $0.minute == minute }
                 id = (neu.first { !vorher.contains($0.id) } ?? neu.max { $0.id < $1.id })?.id
             } else if let liste = band.alarms, liste.alarms.count >= liste.maximum {
-                return "Auf dem Armband ist kein Platz mehr (höchstens \(liste.maximum) Wecker). Lösch einen Wecker oder sag „Fitbit-Timer löschen“."
+                // Voll: die Liste ist jetzt frisch, vielleicht findet sich darin doch ein alter Timer
+                _ = await band.waitUntilIdle(seconds: 10)
+                ok = await wiederverwenden()
+                if !ok { return "Auf dem Armband ist kein Platz mehr (höchstens \(liste.maximum) Wecker). Lösch einen im Reiter „Wecker“." }
             }
         }
 
@@ -122,6 +122,8 @@ enum FitbitTimer {
         var liste = eintraege.filter { e in e.id != id && weckerZu(e, in: band.alarms) != nil }
         if let id { liste.append(FitbitTimerEintrag(id: id, faellig: faellig, hour: hour, minute: minute)) }
         eintraege = liste
+        letztesAufraeumen = .distantPast
+        aufraeumen(nach: 2, sofort: true)
 
         let rest = Int((faellig.timeIntervalSinceNow / 60).rounded())
         return "Fitbit-Timer läuft: Das Armband vibriert um \(uhrzeit(faellig)) (in \(rest) Minuten). Zum Beenden doppelt aufs Armband tippen."
@@ -133,17 +135,65 @@ enum FitbitTimer {
         if Services.shared.library.preview { return "Pebble läuft im Vorschau-Modus." }
         guard !eintraege.isEmpty else { return "Es läuft kein Fitbit-Timer." }
         guard await band.waitUntilIdle(seconds: 20) else { return "Das Armband ist gerade beschäftigt. Versuch es gleich noch einmal." }
-        _ = await band.run { band.start() }   // frisch lesen: nur passende Wecker löschen
-        var geloescht = 0, fehler = 0
-        for e in eintraege {
-            _ = await band.waitUntilIdle(seconds: 10)
-            guard let wecker = weckerZu(e, in: band.alarms) else { continue }
-            if await band.run({ band.delete(wecker) }) { geloescht += 1 } else { fehler += 1 }
-        }
-        _ = await band.waitUntilIdle(seconds: 10)
+        if band.alarms == nil { _ = await band.run { band.start() }; _ = await band.waitUntilIdle(seconds: 10) }
+        let wecker = eintraege.compactMap { weckerZu($0, in: band.alarms) }
+        let ok = wecker.isEmpty ? true : await WeckerLoescher.shared.loeschen(wecker)
         eintraege = eintraege.filter { weckerZu($0, in: band.alarms) != nil }
-        if fehler > 0 { return "\(geloescht) gelöscht, \(fehler) ließen sich nicht löschen. Versuch es noch einmal." }
-        return geloescht == 0 ? "Es war kein Fitbit-Timer mehr auf dem Armband." : "Fitbit-Timer gelöscht (\(geloescht))."
+        if !ok { return "Nicht alle Timer ließen sich löschen (\(Sprache.wort(band.status))). Versuch es noch einmal." }
+        return wecker.isEmpty ? "Es war kein Fitbit-Timer mehr auf dem Armband." : "Fitbit-Timer gelöscht (\(wecker.count))."
+    }
+
+    /// Löscht abgelaufene Timer-Wecker im Hintergrund, höchstens alle 10 Minuten ein Versuch. Normale Wecker bleiben immer.
+    /// `sofort`: direkt nach einem neuen Start, dann muss kein altes Vibrieren mehr abgewartet werden.
+    static func aufraeumen(nach sekunden: Double = 6, sofort: Bool = false) {
+        guard Date().timeIntervalSince(letztesAufraeumen) > 600 else { return }
+        func alte() -> [BandAlarm] {
+            let band = Services.shared.band
+            return eintraege.filter { $0.faellig.addingTimeInterval(sofort ? 30 : nachlauf) < Date() }.compactMap { weckerZu($0, in: band.alarms) }
+        }
+        guard !Services.shared.library.preview, !alte().isEmpty else { return }
+        letztesAufraeumen = Date()
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(sekunden))
+            let wecker = alte()
+            guard !wecker.isEmpty, await WeckerLoescher.shared.loeschen(wecker) else { return }
+            let weg = Set(wecker.map(\.id))
+            eintraege = eintraege.filter { !weg.contains($0.id) || $0.faellig > Date() }
+        }
+    }
+}
+
+/// Löscht Wecker nacheinander in einer einzigen Verbindung. Kommen währenddessen neue dazu, sind sie danach dran.
+/// Was gerade gelöscht wird, zeigt die Weckerliste nicht mehr an; klappt es nicht, taucht es wieder auf.
+@MainActor final class WeckerLoescher: ObservableObject {
+    static let shared = WeckerLoescher()
+    @Published private(set) var weg: Set<UInt64> = []
+    private var offen: [BandAlarm] = []
+    private var arbeit: Task<Bool, Never>?
+
+    @discardableResult func loeschen(_ wecker: [BandAlarm]) async -> Bool {
+        let neu = wecker.filter { !weg.contains($0.id) }
+        offen += neu; weg.formUnion(neu.map(\.id))
+        if let arbeit { return await arbeit.value }
+        let lauf = Task { @MainActor in await self.abarbeiten() }
+        arbeit = lauf
+        return await lauf.value
+    }
+    private func abarbeiten() async -> Bool {
+        let band = Services.shared.band
+        var allesOk = true
+        while !offen.isEmpty {
+            if !band.preview {
+                guard await band.waitUntilIdle(seconds: 40) else { allesOk = false; break }
+            }
+            let stapel = offen; offen = []
+            if band.preview { stapel.forEach { band.delete($0) } } else { _ = await band.run { band.deleteAll(stapel) } }
+            let noch = Set(band.alarms?.alarms.map(\.id) ?? [])
+            if stapel.contains(where: { noch.contains($0.id) }) { allesOk = false }
+            weg.subtract(stapel.map(\.id))
+        }
+        offen = []; weg = []; arbeit = nil
+        return allesOk
     }
 }
 
@@ -192,4 +242,4 @@ struct FitbitTimerAnzeigenIntent: AppIntent {
         return .result(dialog: IntentDialog(stringLiteral: "Fitbit-Timer: " + teile.joined(separator: ", ")))
     }
 }
-// Ende Version 2
+// Ende Version 3

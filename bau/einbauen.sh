@@ -1,5 +1,5 @@
 #!/bin/sh
-# Version 15 · Baut unsere Zusätze in Pebble ein (wird von GitHub Actions aufgerufen, siehe
+# Version 16 · Baut unsere Zusätze in Pebble ein (wird von GitHub Actions aufgerufen, siehe
 # .github/workflows/bauen.yml). Aufruf:  sh bau/einbauen.sh <Pebble-Ordner>
 # Pebble muss auf dem festen Stand ac1b90f stehen – die Änderungen unten passen genau dazu.
 set -eu
@@ -82,6 +82,24 @@ perl -0pi -e 's/(struct PressStyle: ButtonStyle \{.*?configuration\.label\n)/$1 
 perl -0pi -e '(s/(Screen\(\))(\.tabItem)/$1.luftOben()$2/g) == 5 or die "luftOben: kein Treffer\n";
   s/TodayScreen\(\)\.luftOben\(\)/TodayScreen().luftOben(32)/ or die "luftOben Heute: kein Treffer\n"' App/UI/PebbleApp.swift
 
+# Wecker (WeckerLoescher in FitbitTimer.swift):
+# - `closing` meldete sein Ende nicht, dadurch blieb die Weckerliste ausgegraut. Zur Sicherheit nach 6 s von selbst frei.
+# - mehrere Wecker in einer Verbindung löschen
+# - ein einmaliger Wecker, den das Armband nach dem Klingeln ausschaltet, gilt nicht als „geändert“
+perl -0pi -e 's/    private var closing: CBPeripheral\?\n/    \@Published private var closing: CBPeripheral?\n    private var weitere: [BandAlarm] = []\n/ or die "closing: kein Treffer\n";
+  s/(\{ closing = band; central\?\.cancelPeripheralConnection\(band\)) \}/$1; DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self, weak band] in if let self, let band, self.closing === band { self.closing = nil } } }/ or die "closing-Frist: kein Treffer\n";
+  s/(    func delete\(_ alarm: BandAlarm\) [^\n]*\n)/$1    func deleteAll(_ alarms: [BandAlarm]) {\n        guard let erster = alarms.first, !active else { return }\n        weitere = Array(alarms.dropFirst())\n        begin(.change(.delete(erster)))\n        if !active { weitere = [] }\n    }\n/ or die "deleteAll: kein Treffer\n";
+  s/(            if case let \.change\(change\) = purpose \{\n)(                guard change\.validate)/$1                var change = change\n                while !change.validate(before: result), !weitere.isEmpty { change = .delete(weitere.removeFirst()); purpose = .change(change) }\n$2/ or die "Löschliste Anfang: kein Treffer\n";
+  s/(            )(writeVerified = true; record\("alarm_edit_verified"\))/$1while !weitere.isEmpty {\n                let naechster = weitere.removeFirst(), change = AlarmChange.delete(naechster)\n                guard change.validate(before: result) else { continue }\n                self.beforeWrite = result; purpose = .change(change); phase = .writing; status = "Saving alarms"\n                guard let transport, air_transport_delete_alarm(transport, UInt32(naechster.id)) == 0 else { finish("Save needs checking", "Refresh your alarms to see the band’s current state."); return }\n                record("alarm_change_sent"); work(); return\n            }\n$1$2/ or die "Löschliste: kein Treffer\n";
+  s/(        systemSharingReady = false\n)(        pulseReady = false\n        active = false;)/$1        weitere = []\n$2/ or die "Löschliste Ende: kein Treffer\n"' App/BandConnection.swift
+perl -0pi -e 's/return before\.alarms\.contains \{ \$0\.id == original\.id && \$0\.configuration == original\.configuration \}/return before.alarms.contains { \$0.id == original.id \&\& (\$0.configuration == original.configuration || !\$0.recurring \&\& !original.recurring \&\& \$0.hour == original.hour \&\& \$0.minute == original.minute) }/ or die "validate: kein Treffer\n"' App/Alarms.swift
+# Weckerliste: einmalige ohne Rückfrage löschen, mehrere hintereinander, ohne auf das Armband zu warten
+perl -0pi -e 's/(    \@State private var deleting: BandAlarm\?\n)/$1    \@ObservedObject private var loescher = WeckerLoescher.shared\n/ or die "loescher: kein Treffer\n";
+  s/ForEach\(list\.alarms\) \{ alarm in/ForEach(list.alarms.filter { !loescher.weg.contains(\$0.id) }) { alarm in/ or die "Weckerliste: kein Treffer\n";
+  s/\{ deleting = alarm \}\.disabled\(band\.busy\)/{\n                                if alarm.recurring { deleting = alarm } else { Task { await loescher.loeschen([alarm]) } }\n                            }/ or die "Wischen: kein Treffer\n";
+  s/if let deleting \{ band\.delete\(deleting\) \}; deleting = nil/if let deleting { Task { await loescher.loeschen([deleting]) } }; deleting = nil/ or die "Rückfrage: kein Treffer\n";
+  s/if let alarm \{ band\.delete\(alarm\) \}; dismiss\(\)/if let alarm { Task { await WeckerLoescher.shared.loeschen([alarm]) } }; dismiss()/ or die "Bearbeiten: kein Treffer\n"' App/UI/AlarmsScreen.swift
+
 # 3. Eigene App-Kennung (die von Pebble gehört dem Entwickler). AltStore hängt beim
 #    Installieren noch die Kennung deiner Apple-ID an.
 perl -pi -e 's/PRODUCT_BUNDLE_IDENTIFIER "com\.medpar\.air\.companion"/PRODUCT_BUNDLE_IDENTIFIER "de.fitbittimer.app"/' App/CMakeLists.txt
@@ -99,4 +117,4 @@ perl -0pi -e 's#(</dict></plist>)#<key>com.apple.security.application-groups</ke
 grep -q 'group.de.fitbittimer.app' App/Pebble.entitlements || halt "App Group ließ sich nicht eintragen."
 
 echo "Zusätze eingebaut."
-# Ende Version 15
+# Ende Version 16

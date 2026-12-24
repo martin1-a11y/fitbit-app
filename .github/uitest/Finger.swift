@@ -202,4 +202,11 @@ final class Neu: XCTestCase {
             app.launch(); sleep(4); foto("x-" + g); XCTAssertTrue(app.buttons["Timer löschen"].firstMatch.exists)
         }
     }
+    func test6Wecker() {
+        start(nil, tab: 1); foto("y1-wecker")
+        let vorher = app.switches.count; XCTAssertGreaterThan(vorher, 0)
+        app.cells.firstMatch.swipeLeft(); sleep(1); foto("y2-wischen"); app.buttons["Löschen"].firstMatch.tap(); sleep(2); foto("y3")
+        if app.buttons["Wecker löschen"].firstMatch.exists { app.buttons["Wecker löschen"].firstMatch.tap(); sleep(2) }
+        foto("y4-geloescht"); XCTAssertEqual(app.switches.count, vorher - 1); XCTAssertTrue(app.switches.count == 0 || app.switches.firstMatch.isEnabled)
+    }
 }
