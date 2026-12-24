@@ -38,7 +38,7 @@ Antworten, Commit-Nachrichten und Code-Kommentare auf Deutsch.
 - `app/Tagesverlauf.swift`: Schlafphasen und Pulskurve je Tag (eigene Datei `tagesverlauf.json`, 90 Tage), Akkustand (optional, neue Felder dort
   immer optional, sonst wird die alte Datei verworfen) und die Tagesansichten unter Trends. Das Armband liefert je Abruf nur einen Pulswert, die Kurve kommt von Google oder per Kurzbefehl
   (dort nie gruppieren, iOS addiert die Werte; höchstens 1700 Messungen je Lauf, sonst bricht die Kurzbefehle-App ab). „Unruhe“ aus Google Health gibt es in Apple Health nicht.
-- `app/Startseite.swift`: „Heute“ aus Kacheln (schmal/klein/breit), die der Nutzer selbst verschiebt, hinzufügt und entfernt; ersetzt Pebbles
+- `app/Startseite.swift`: „Heute“ aus Kacheln (flach/klein/breit; flach = halb so hoch wie klein, zwei übereinander, nicht hochkant: Wunsch des Nutzers), die der Nutzer selbst verschiebt, hinzufügt und entfernt; ersetzt Pebbles
   `TodayScreen`. Gespeichert in `fitbitTimer.startseite`, die Namen in `enum Kachel` deshalb nicht umbenennen. Jede Kachel öffnet eine eigene Seite,
   nicht den Reiter „Trends“. „Anpassen“ bleibt klein und ganz unten (Wunsch des Nutzers).
 - `app/GymHabits.swift`: Tab „Gym“ und Chip „Habits“. Haken im Gym verfallen nach 4 Stunden.
