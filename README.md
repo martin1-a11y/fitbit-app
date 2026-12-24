@@ -78,9 +78,9 @@ Die Antwort nennt, wie viele Tage übernommen wurden, und zeigt eine Beispielzei
 Pebble, **Wird geöffnet**, **Sofort ausführen**, diesen Kurzbefehl. Nicht nach Uhrzeit: bei gesperrtem iPhone sind die Health-Daten gesperrt.
 
 ## „Heute“ selbst zusammenstellen
-Ganz nach unten scrollen → **Anpassen**. Kurz halten und ziehen verschiebt eine Kachel, die Ecke unten rechts macht sie schmal oder breit
+Ganz nach unten scrollen → **Anpassen**. Kurz halten und ziehen verschiebt eine Kachel, die Ecke unten rechts macht sie flach, klein oder breit
 (ziehen oder antippen), **Minus** entfernt sie, **Hinzufügen** zeigt alles, was noch nicht auf der Seite ist. Zum Schluss **Fertig**.
-Habits lassen sich in jeder Größe direkt abhaken (bis 8, darüber auf der Seite dahinter). Die Kachel **Fitbit-Timer** startet den Timer ohne Siri.
+Habits lassen sich in jeder Größe direkt abhaken (bis 8, darüber auf der Seite dahinter). Die Kachel **Fitbit-Timer** startet den Timer ohne Siri, die Zeit wählst du direkt darin. Abgelaufene Timer-Wecker löscht die App selbst.
 
 Antippen öffnet zu jeder Kachel eine eigene Seite. **Puls** zeigt den Live-Wert,
 solange die Seite offen ist, wenn in Google Health beim Armband **Herzfrequenz teilen** an ist. **Gewicht** trägst du mit dem Plus auf der

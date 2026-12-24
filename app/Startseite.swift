@@ -1,7 +1,7 @@
-// Version 5 · „Heute“ zum Selberbauen: Zusatz zu Pebble (Stand ac1b90f), ersetzt dort den TodayScreen
+// Version 6 · „Heute“ zum Selberbauen: Zusatz zu Pebble (Stand ac1b90f), ersetzt dort den TodayScreen
 //
-// - Kacheln schmal (Viertel), klein (halbe Breite) oder breit. „Anpassen“ ganz unten: halten und ziehen verschiebt, die Ecke unten rechts
-//   ändert die Breite, Minus entfernt, „Hinzufügen“ zeigt alles, was noch nicht auf der Seite ist
+// - Kacheln flach (halbe Breite, halb so hoch wie klein), klein (halbe Breite) oder breit. „Anpassen“ ganz unten: halten und ziehen verschiebt, die Ecke unten rechts
+//   ändert die Größe, Minus entfernt, „Hinzufügen“ zeigt alles, was noch nicht auf der Seite ist
 // - Antippen öffnet je Kachel eine eigene Seite (KachelSeite), nicht den Reiter „Trends“
 // - Gemerkt in „fitbitTimer.startseite“ als „schritte:breit|puls:klein“, „-“ = alles entfernt
 // Neue Kachel: Fall in `Kachel` anlegen, dann sagt der Compiler, wo noch etwas fehlt.
@@ -41,14 +41,14 @@ enum Kachel: String, CaseIterable, Identifiable {
         case .form: return "Form"
         }
     }
-    /// Für die kleinen und schmalen Kacheln.
+    /// Für die kleinen und flachen Kacheln.
     var kurz: String {
         switch self {
         case .wecker: return T("Alarm", "Wecker")
         case .timer: return "Timer"
         case .letztes: return T("Last", "Zuletzt")
         case .schlafqualitaet: return T("Quality", "Qualität")
-        case .wochenschritte: return T("7 days", "7 Tage")
+        case .wochenschritte: return T("Avg steps", "Ø Schritte")
         default: return titel
         }
     }
@@ -84,25 +84,29 @@ enum Kachel: String, CaseIterable, Identifiable {
     }
 }
 
-/// Der Wert ist die Breite in Vierteln der Seite, die Namen sind gespeichert.
-enum Kachelgroesse: Int, CaseIterable {
-    case schmal = 1, klein = 2, breit = 4
-    var name: String {
-        switch self {
-        case .schmal: return "schmal"
-        case .klein: return "klein"
-        case .breit: return "breit"
-        }
+extension Kachel {
+    /// Abschnitte unter „Kachel hinzufügen“. Jede Kachel gehört in genau einen.
+    static var gruppen: [(name: String, kacheln: [Kachel])] {
+        [(T("Sleep", "Schlaf"), [.schlaf, .schlafqualitaet, .schlafmitte]),
+         (T("Heart and body", "Herz und Körper"), [.puls, .ruhepuls, .hrv, .koerper, .erholung, .gewicht]),
+         (T("Movement", "Bewegung"), [.schritte, .wochenschritte, .training, .letztes, .gym, .form]),
+         (T("Everyday and band", "Alltag und Armband"), [.habits, .timer, .wecker, .akku])]
     }
+}
+
+/// flach = halb so hoch wie klein, zwei passen übereinander in eine kleine. Die Namen sind gespeichert.
+enum Kachelgroesse: String, CaseIterable {
+    case flach, klein, breit
+    var name: String { rawValue }
     var anzeige: String {
         switch self {
-        case .schmal: return T("Narrow", "Schmal")
+        case .flach: return T("Flat", "Flach")
         case .klein: return T("Small", "Klein")
         case .breit: return T("Wide", "Breit")
         }
     }
-    var groesser: Kachelgroesse? { self == .schmal ? .klein : self == .klein ? .breit : nil }
-    var kleiner: Kachelgroesse? { self == .breit ? .klein : self == .klein ? .schmal : nil }
+    /// „schmal“ hieß die Größe kurz in Version 1.1.107 (hochkant).
+    static func lesen(_ name: String?) -> Kachelgroesse { name == "schmal" ? .flach : name.flatMap { Kachelgroesse(rawValue: $0) } ?? .klein }
 }
 
 struct Feld: Identifiable, Equatable {
@@ -134,7 +138,7 @@ struct Feld: Identifiable, Equatable {
         for teil in text.split(separator: "|") {
             let t = teil.split(separator: ":")
             if let art = t.first.flatMap({ Kachel(rawValue: String($0)) }), !liste.contains(where: { $0.art == art }) {
-                liste.append(Feld(art: art, groesse: Kachelgroesse.allCases.first { t.count > 1 && t[1] == $0.name } ?? .klein))
+                liste.append(Feld(art: art, groesse: Kachelgroesse.lesen(t.count > 1 ? String(t[1]) : nil)))
             }
         }
         return liste
@@ -208,6 +212,8 @@ struct TodayScreen: View {
             .sheet(isPresented: $methods) { NavigationStack { MethodsScreen() } }
             .fullScreenCover(isPresented: $sessionOpen) { SessionScreen() }
         }
+        .onAppear { FitbitTimer.aufraeumen() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in FitbitTimer.aufraeumen() }
         .onChange(of: felder) { _, neu in UserDefaults.standard.set(Feld.text(neu), forKey: Feld.schluessel) }
         .sensoryFeedback(.impact(weight: .light), trigger: felder)
         .sensoryFeedback(.impact(weight: .medium), trigger: gezogen) { _, neu in neu != nil }
@@ -215,7 +221,7 @@ struct TodayScreen: View {
 
     private var kopf: some View {
         HStack {
-            Text(Date().formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Sprache.locale)))
+            Text(datumText(Date(), .dateTime.weekday(.abbreviated)).replacingOccurrences(of: ".", with: "") + ", " + datumText(Date(), .dateTime.day().month(.wide)))  // „Do, 24. Dezember“
                 .font(.subheadline).foregroundStyle(Tone.ink2)
             Spacer()
             StatusChip()
@@ -247,7 +253,7 @@ struct TodayScreen: View {
                     .overlay { if anpassen { bearbeiten(feld) } }
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("raster")) } action: { rahmen.felder[feld.art] = $0 }
                     .transition(.scale(scale: 0.85).combined(with: .opacity))
-                    .layoutValue(key: KachelBreite.self, value: feld.groesse.rawValue)
+                    .layoutValue(key: KachelMass.self, value: feld.groesse)
             }
         }
         .coordinateSpace(.named("raster"))
@@ -262,7 +268,7 @@ struct TodayScreen: View {
     @ViewBuilder private var fuss: some View {
         if anpassen {
             VStack(spacing: 14) {
-                Text(T("Hold and drag to move, use the corner to change the width.", "Halten und ziehen verschiebt, die Ecke ändert die Breite."))
+                Text(T("Hold and drag to move, use the corner to change the size.", "Halten und ziehen verschiebt, die Ecke ändert die Größe."))
                     .font(.caption).foregroundStyle(Tone.ink2).multilineTextAlignment(.center)
                 HStack(spacing: 10) {
                     PillButton(title: T("Add", "Hinzufügen"), symbol: "plus") { auswahl = true }
@@ -304,12 +310,12 @@ struct TodayScreen: View {
                 .buttonStyle(PressStyle()).offset(x: -15, y: -15)
                 .accessibilityLabel(T("Remove \(feld.art.titel)", "\(feld.art.titel) entfernen"))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                Breitengriff(groesse: feld.groesse) { neu in
+                Groessengriff(groesse: feld.groesse) { neu in
                     guard let i = felder.firstIndex(where: { $0.art == feld.art }) else { return }
                     withAnimation(.snappy) { felder[i].groesse = neu }
                 }
                 .accessibilityValue(feld.groesse.anzeige)
-                .accessibilityLabel(T("Change width of \(feld.art.titel)", "Breite von \(feld.art.titel) ändern"))
+                .accessibilityLabel(T("Change size of \(feld.art.titel)", "Größe von \(feld.art.titel) ändern"))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             }
         }
@@ -334,12 +340,28 @@ struct TodayScreen: View {
         finger.mitte = CGPoint(x: ort.x + finger.griff.width, y: ort.y + finger.griff.height)
         // Nach jedem Tausch kurz warten, bis die anderen Kacheln an ihrem Platz sind
         guard CACurrentMediaTime() - rahmen.letzterTausch > 0.3, let von = felder.firstIndex(where: { $0.art == art }) else { return }
+        if felder[von].groesse == .flach, let darueber = luecke(ort, ohne: art), let nach = felder.firstIndex(where: { $0.art == darueber }) {
+            rahmen.letztesZiel = nil; rahmen.letzterTausch = CACurrentMediaTime()
+            withAnimation(.snappy(duration: 0.25)) { felder.move(fromOffsets: IndexSet(integer: von), toOffset: nach + 1) }
+            return
+        }
         guard let ziel = zielkachel(ort) else { return }
         if ziel == art { rahmen.letztesZiel = nil; return }
         // Dieselbe Kachel erst wieder, wenn der Finger sie verlassen hat, sonst zappelt es zwischen klein und breit
         guard ziel != rahmen.letztesZiel, let nach = felder.firstIndex(where: { $0.art == ziel }) else { return }
         rahmen.letztesZiel = ziel; rahmen.letzterTausch = CACurrentMediaTime()
         withAnimation(.snappy(duration: 0.25)) { felder.move(fromOffsets: IndexSet(integer: von), toOffset: nach > von ? nach + 1 : nach) }
+    }
+
+    /// Freier Platz unter einer einzelnen flachen Kachel: liefert die Kachel darüber.
+    private func luecke(_ ort: CGPoint, ohne art: Kachel) -> Kachel? {
+        let lagen = felder.compactMap { f in rahmen.felder[f.art].map { (feld: f, lage: $0) } }
+        guard !lagen.contains(where: { $0.lage.contains(ort) }) else { return nil }
+        return lagen.first { l in
+            // Weiter weg als der normale Abstand, aber noch neben einer höheren Kachel derselben Zeile
+            l.feld.groesse == .flach && l.feld.art != art && l.lage.minX <= ort.x && ort.x <= l.lage.maxX && ort.y > l.lage.maxY + 14
+                && lagen.contains { abs($0.lage.minY - l.lage.minY) < 1 && $0.lage.maxY > ort.y }
+        }?.feld.art
     }
 
     /// Kachel unter dem Finger. Im leeren Rest einer Zeile zählt ihre letzte Kachel, über und unter allem die erste und letzte.
@@ -400,30 +422,44 @@ private struct Schwebend<Inhalt: View>: View {
     }
 }
 
-/// Bogen an der Ecke wie bei den iPhone-Widgets: Ziehen macht eine Stufe größer oder kleiner, Antippen schaltet reihum weiter.
-private struct Breitengriff: View {
+/// Bogen an der Ecke wie bei den iPhone-Widgets: nach unten und oben ziehen ändert die Höhe, zur Seite die Breite, Antippen schaltet reihum weiter.
+private struct Groessengriff: View {
     let groesse: Kachelgroesse
     let aendern: (Kachelgroesse) -> Void
-    @State private var basis: CGFloat = 0
-    /// Die zweite Stufe braucht mehr Weg, sonst springt ein langer Zug gleich über „klein“ hinweg.
-    @State private var weit: CGFloat = 40
+    @State private var basis: CGSize = .zero
+    @State private var geaendert = false
 
-    private func stufe(_ neu: Kachelgroesse, _ ort: CGFloat) { basis = ort; weit = 110; aendern(neu) }
-    private func weiter() { aendern(groesse.groesser ?? .schmal) }
+    private func weiter() { aendern(groesse == .klein ? .breit : groesse == .breit ? .flach : .klein) }
+    /// Nach der ersten Stufe braucht die nächste mehr Weg, sonst springt ein langer Zug gleich zwei Stufen.
+    /// `platz`: so weit kommt der Finger nach rechts noch. In der rechten Spalte ist gleich der Bildschirmrand, da reicht weniger.
+    private func ziehen(_ weg: CGSize, platz: CGFloat) {
+        let x = weg.width - basis.width, y = weg.height - basis.height
+        let weitX: CGFloat = geaendert ? 110 : 40, weitY: CGFloat = geaendert ? 80 : 30
+        let rechts = geaendert ? weitX : min(weitX, max(8, platz * 0.6))
+        let neu: Kachelgroesse
+        switch groesse {
+        case .flach where x > rechts && x > abs(y): neu = .breit
+        case .flach where y > weitY: neu = .klein
+        case .klein where x > rechts && x > abs(y): neu = .breit
+        case .klein where y < -weitY: neu = .flach
+        case .breit where x < -weitX: neu = .klein
+        default: return
+        }
+        basis = weg; geaendert = true; aendern(neu)
+    }
 
     var body: some View {
         Path { p in p.addArc(center: CGPoint(x: 20, y: 20), radius: 25, startAngle: .degrees(8), endAngle: .degrees(82), clockwise: false) }
             .stroke(Tone.ink2, style: StrokeStyle(lineWidth: 5, lineCap: .round))
             .frame(width: 46, height: 46).contentShape(Rectangle())
-            .onTapGesture { weiter() }
+            // Ab dem ersten Punkt, sonst nimmt sich die Seite das Ziehen nach unten zum Scrollen
             .highPriorityGesture(
-                DragGesture(minimumDistance: 8, coordinateSpace: .global)
-                    .onChanged { zug in
-                        let weg = zug.translation.width - basis
-                        if weg > weit, let neu = groesse.groesser { stufe(neu, zug.translation.width) }
-                        if weg < -weit, let neu = groesse.kleiner { stufe(neu, zug.translation.width) }
+                DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                    .onChanged { ziehen($0.translation, platz: UIScreen.main.bounds.width - $0.startLocation.x) }
+                    .onEnded { zug in
+                        if !geaendert, abs(zug.translation.width) < 10, abs(zug.translation.height) < 10 { weiter() }
+                        basis = .zero; geaendert = false
                     }
-                    .onEnded { _ in basis = 0; weit = 40 }
             )
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { weiter() }
@@ -490,10 +526,10 @@ private struct Ziehflaeche: UIViewRepresentable {
 
 // MARK: - Raster
 
-private struct KachelBreite: LayoutValueKey { static let defaultValue = 4 }
+private struct KachelMass: LayoutValueKey { static let defaultValue = Kachelgroesse.breit }
 
-/// Vier Spalten, der Reihe nach gefüllt: schmal = 1, klein = 2, breit = 4. Passt eine Kachel nicht mehr, beginnt sie eine neue Zeile.
-/// Schmale und kleine in einer Zeile sind gleich hoch, breite so hoch wie ihr Inhalt.
+/// Zwei Spalten, der Reihe nach gefüllt. Eine breite Kachel nimmt beide und wird so hoch wie ihr Inhalt. In eine Spalte passt eine kleine
+/// oder zwei flache übereinander. Stehen nur flache in einer Zeile, laufen sie nebeneinander, damit kein halbes Quadrat leer bleibt.
 private struct KachelRaster: Layout {
     var abstand: CGFloat = 12
     var hoeheKlein: CGFloat = 160
@@ -508,21 +544,51 @@ private struct KachelRaster: Layout {
         }
     }
     private func lagen(_ breite: CGFloat, _ subviews: Subviews) -> [CGRect] {
-        let viertel = (breite - 3 * abstand) / 4
-        var ergebnis: [CGRect] = [], y: CGFloat = 0, i = 0
-        while i < subviews.count {
-            // Zeile füllen, bis die nächste Kachel nicht mehr passt
-            var zeile: [CGRect] = [], belegt = 0, hoehe: CGFloat = 0
-            while i < subviews.count, belegt + subviews[i][KachelBreite.self] <= 4 {
-                let spalten = subviews[i][KachelBreite.self]
-                let b = viertel * CGFloat(spalten) + abstand * CGFloat(spalten - 1)
-                hoehe = max(hoehe, spalten == 4 ? 0 : hoeheKlein, subviews[i].sizeThatFits(ProposedViewSize(width: b, height: nil)).height)
-                zeile.append(CGRect(x: (viertel + abstand) * CGFloat(belegt), y: y, width: b, height: 0))
-                belegt += spalten; i += 1
+        let halb = (breite - abstand) / 2, flach = (hoeheKlein - abstand) / 2
+        var ergebnis = [CGRect](repeating: .zero, count: subviews.count), y: CGFloat = 0
+        var spalten: [[Int]] = []
+        func hoehe(_ i: Int, _ b: CGFloat) -> CGFloat { subviews[i].sizeThatFits(ProposedViewSize(width: b, height: nil)).height }
+        func istFlach(_ i: Int) -> Bool { subviews[i][KachelMass.self] == .flach }
+
+        func abschliessen() {
+            guard !spalten.isEmpty else { return }
+            let alle = spalten.flatMap { $0 }
+            if alle.allSatisfy(istFlach) {
+                let h = alle.map { hoehe($0, halb) }.reduce(flach, max)
+                for (n, i) in alle.sorted().enumerated() {
+                    ergebnis[i] = CGRect(x: CGFloat(n % 2) * (halb + abstand), y: y + CGFloat(n / 2) * (h + abstand), width: halb, height: h)
+                }
+                y += CGFloat((alle.count + 1) / 2) * (h + abstand)
+            } else {
+                let h = alle.map { istFlach($0) ? 2 * hoehe($0, halb) + abstand : hoehe($0, halb) }.reduce(hoeheKlein, max)
+                for (s, spalte) in spalten.enumerated() {
+                    for (n, i) in spalte.enumerated() {
+                        let eigene = istFlach(i) ? (h - abstand) / 2 : h
+                        ergebnis[i] = CGRect(x: CGFloat(s) * (halb + abstand), y: y + CGFloat(n) * (eigene + abstand), width: halb, height: eigene)
+                    }
+                }
+                y += h + abstand
             }
-            ergebnis += zeile.map { CGRect(x: $0.minX, y: y, width: $0.width, height: hoehe) }
-            y += hoehe + abstand
+            spalten = []
         }
+
+        for i in subviews.indices {
+            switch subviews[i][KachelMass.self] {
+            case .breit:
+                abschliessen()
+                let h = hoehe(i, breite)
+                ergebnis[i] = CGRect(x: 0, y: y, width: breite, height: h)
+                y += h + abstand
+            case .klein:
+                if spalten.count == 2 { abschliessen() }
+                spalten.append([i])
+            case .flach:
+                if let frei = spalten.firstIndex(where: { $0.count == 1 && istFlach($0[0]) }) { spalten[frei].append(i); continue }
+                if spalten.count == 2 { abschliessen() }
+                spalten.append([i])
+            }
+        }
+        abschliessen()
         return ergebnis
     }
 }
@@ -546,23 +612,14 @@ private struct KachelAuswahl: View {
                             ForEach(Kachelgroesse.allCases, id: \.self) { Text($0.anzeige).tag($0) }
                         }
                         .pickerStyle(.segmented)
-                        KachelRaster {
-                            ForEach(fehlende) { art in
-                                // Knopf liegt darüber statt außen herum, denn manche Kacheln haben selbst Knöpfe
-                                KachelInhalt(art: art, groesse: groesse, aktionen: .keine).allowsHitTesting(false).accessibilityHidden(true)
-                                    .overlay {
-                                        Button { withAnimation(.snappy) { felder.append(Feld(art: art, groesse: groesse)) } } label: {
-                                            Color.clear.contentShape(Rectangle())
-                                                .overlay(alignment: .topTrailing) {
-                                                    Image(systemName: "plus").font(.footnote.weight(.bold)).foregroundStyle(Tone.onMoss)
-                                                        .frame(width: 26, height: 26).background(Tone.moss, in: Circle())
-                                                        .overlay(Circle().stroke(Tone.canvas, lineWidth: 2)).offset(x: 7, y: -7)
-                                                }
-                                        }
-                                        .accessibilityLabel(T("Add \(art.titel)", "\(art.titel) hinzufügen"))
-                                    }
-                                .transition(.scale(scale: 0.85).combined(with: .opacity))
-                                .layoutValue(key: KachelBreite.self, value: groesse.rawValue)
+                        ForEach(Kachel.gruppen, id: \.name) { gruppe in
+                            let hier = gruppe.kacheln.filter(fehlende.contains)
+                            if !hier.isEmpty {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    Text(gruppe.name).font(.subheadline.weight(.semibold)).foregroundStyle(Tone.ink).padding(.leading, 4).accessibilityAddTraits(.isHeader)
+                                    raster(hier)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
                     }
@@ -574,6 +631,28 @@ private struct KachelAuswahl: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(T("Done", "Fertig")) { dismiss() } } }
         }
         .presentationDragIndicator(.visible)
+    }
+
+    private func raster(_ kacheln: [Kachel]) -> some View {
+        KachelRaster {
+            ForEach(kacheln) { art in
+                // Knopf liegt darüber statt außen herum, denn manche Kacheln haben selbst Knöpfe
+                KachelInhalt(art: art, groesse: groesse, aktionen: .keine).allowsHitTesting(false).accessibilityHidden(true)
+                    .overlay {
+                        Button { withAnimation(.snappy) { felder.append(Feld(art: art, groesse: groesse)) } } label: {
+                            Color.clear.contentShape(Rectangle())
+                                .overlay(alignment: .topTrailing) {
+                                    Image(systemName: "plus").font(.footnote.weight(.bold)).foregroundStyle(Tone.onMoss)
+                                        .frame(width: 26, height: 26).background(Tone.moss, in: Circle())
+                                        .overlay(Circle().stroke(Tone.canvas, lineWidth: 2)).offset(x: 7, y: -7)
+                                }
+                        }
+                        .accessibilityLabel(T("Add \(art.titel)", "\(art.titel) hinzufügen"))
+                    }
+                .transition(.scale(scale: 0.85).combined(with: .opacity))
+                .layoutValue(key: KachelMass.self, value: groesse)
+            }
+        }
     }
 }
 
@@ -593,7 +672,7 @@ private struct KachelInhalt: View {
 
     var body: some View {
         // Karten mit eigenen Knöpfen drin: Antippen nur daneben. Alle anderen sind als Ganzes ein Knopf.
-        if [.training, .gewicht, .habits].contains(art) || breit && [.schritte, .koerper, .erholung].contains(art) {
+        if [.training, .gewicht, .habits, .timer].contains(art) || breit && [.schritte, .koerper, .erholung].contains(art) {
             passend.contentShape(Rectangle()).onTapGesture { aktionen.oeffnen(art) }
                 .accessibilityAction(named: T("Details", "Details")) { aktionen.oeffnen(art) }
         } else {
@@ -601,7 +680,7 @@ private struct KachelInhalt: View {
         }
     }
     @ViewBuilder private var passend: some View {
-        if groesse == .schmal { SchmaleKachel(art: art, aktionen: aktionen) } else { inhalt }
+        if groesse == .flach { FlacheKachel(art: art, aktionen: aktionen) } else { inhalt }
     }
 
     @ViewBuilder private var inhalt: some View {
@@ -655,7 +734,7 @@ private struct KachelKarte<Inhalt: View>: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(breit ? 18 : 16)
         .background(Tone.surface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .accessibilityElement(children: art == .habits ? .contain : .combine)
+        .accessibilityElement(children: [.habits, .timer].contains(art) ? .contain : .combine)
     }
 }
 
@@ -1306,87 +1385,176 @@ private struct WeckerKachel: View {
 
 // MARK: Timer auf dem Armband (FitbitTimer.swift)
 
-private struct TimerKachel: View {
-    let breit: Bool
+/// Gewählte Zeit und Senden ans Armband, gemeinsam für Kachel und Seite. Die Zeit bleibt bis zum nächsten Mal stehen.
+@MainActor private final class TimerSteuerung: ObservableObject {
+    static let shared = TimerSteuerung()
+    static let schnell = [5, 10, 15, 20, 30, 45, 60, 90]
+    static let hoechstens = 1380
+    private static let schluessel = "fitbitTimer.timerMinuten"
+    @Published var minuten: Int { didSet { UserDefaults.standard.set(minuten, forKey: Self.schluessel) } }
+    @Published private(set) var sendet = false
+    @Published var meldung: String?
+    /// Nur Fehler aus der Kachel, als Hinweis darüber. Die Seite zeigt `meldung`.
+    @Published var fehler: String?
+
+    private init() {
+        let gemerkt = UserDefaults.standard.integer(forKey: Self.schluessel)
+        minuten = (1...Self.hoechstens).contains(gemerkt) ? gemerkt : 10
+    }
+
+    func starten(ausKachel: Bool = false) {
+        let vorher = FitbitTimer.laufend.map(\.faellig)
+        senden(ausKachel) { await FitbitTimer.starten(minuten: self.minuten) } gelungen: { FitbitTimer.laufend.map(\.faellig) != vorher }
+    }
+    func loeschen(ausKachel: Bool = false) { senden(ausKachel) { await FitbitTimer.allesLoeschen() } gelungen: { FitbitTimer.laufend.isEmpty } }
+    private func senden(_ ausKachel: Bool, _ was: @escaping @MainActor () async -> String, gelungen: @escaping @MainActor () -> Bool) {
+        guard !sendet, minuten > 0 else { return }
+        sendet = true; meldung = nil; fehler = nil
+        Task { @MainActor in
+            let satz = await was()
+            meldung = satz; sendet = false
+            if ausKachel, !gelungen() { fehler = satz }
+        }
+    }
+    /// Bis 10 in Einerschritten, darüber in Fünfern.
+    func schritt(_ richtung: Int) {
+        let neu = richtung > 0 ? (minuten < 10 ? minuten + 1 : (minuten / 5 + 1) * 5) : (minuten <= 10 ? minuten - 1 : (minuten - 1) / 5 * 5)
+        minuten = min(Self.hoechstens, max(1, neu))
+    }
+    nonisolated static func text(_ m: Int) -> (zahl: String, einheit: String) { m < 60 ? ("\(m)", "min") : ("\(m / 60):" + String(format: "%02d", m % 60), T("h", "Std.")) }
+    /// Restzeit zum Runterzählen: „9:58“ oder „1:09:58“
+    nonisolated static func rest(_ e: FitbitTimerEintrag) -> (zahl: String, einheit: String) {
+        let s = max(0, Int(e.faellig.timeIntervalSinceNow.rounded(.up)))
+        return ((s < 3600 ? "\(s / 60)" : "\(s / 3600):" + String(format: "%02d", s / 60 % 60)) + String(format: ":%02d", s % 60), "")
+    }
+}
+
+/// Startet die gewählte Zeit. Läuft schon ein Timer, beendet derselbe Knopf ihn.
+private struct TimerKnopf: View {
+    @ObservedObject private var timer = TimerSteuerung.shared
+    let laeuft: Bool
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 15)) { _ in
-            let naechster = FitbitTimer.laufend.first
-            KachelKarte(art: .timer, breit: breit) {
-                KachelZahl(zahl: naechster.map { "\(max(1, Int(($0.faellig.timeIntervalSinceNow / 60).rounded(.up))))" } ?? T("Off", "Aus"), einheit: naechster == nil ? "" : "min", groesse: breit ? 40 : 36).padding(.top, 8)
-                KachelZeile(naechster.map { T("Buzzes at ", "Vibriert um ") + uhrzeit($0.faellig) } ?? T("Tap to start", "Tippen zum Starten"))
+        ZStack {
+            if timer.sendet { ProgressView().frame(width: 38, height: 38) } else {
+                RundKnopf(symbol: laeuft ? "xmark" : "play.fill") { if laeuft { timer.loeschen(ausKachel: true) } else { timer.starten(ausKachel: true) } }
+                    .accessibilityLabel(laeuft ? T("Delete timer", "Timer löschen") : T("Start timer", "Timer starten"))
             }
         }
+        .alert(T("Band timer", "Fitbit-Timer"), isPresented: Binding(get: { timer.fehler != nil }, set: { if !$0 { timer.fehler = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(timer.fehler ?? "") }
+    }
+}
+
+private struct TimerKachel: View {
+    @ObservedObject private var timer = TimerSteuerung.shared
+    let breit: Bool
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: FitbitTimer.laufend.isEmpty ? 15 : 1)) { _ in
+            let naechster = FitbitTimer.laufend.first
+            let zeit = naechster.map(TimerSteuerung.rest) ?? TimerSteuerung.text(timer.minuten)
+            KachelKarte(art: .timer, breit: breit) {
+                HStack {
+                    KachelZahl(zahl: zeit.zahl, einheit: zeit.einheit, groesse: breit ? 40 : 32)
+                    Spacer(minLength: 4)
+                    if breit, naechster == nil { schritt("minus", -1); schritt("plus", 1) }
+                    TimerKnopf(laeuft: naechster != nil)
+                }
+                .padding(.top, 8)
+                if let naechster {
+                    KachelZeile(T("Buzzes at ", "Vibriert um ") + uhrzeit(naechster.faellig)).padding(.top, 2)
+                } else if breit {
+                    HStack(spacing: 6) { ForEach(TimerSteuerung.schnell.prefix(6), id: \.self) { m in TimerWahl(minuten: m) } }.padding(.top, 12)
+                } else {
+                    Spacer(minLength: 4)
+                    HStack(spacing: 8) { schritt("minus", -1); schritt("plus", 1) }
+                }
+            }
+        }
+        .sensoryFeedback(.selection, trigger: timer.minuten)
+    }
+    private func schritt(_ symbol: String, _ richtung: Int) -> some View {
+        Button { timer.schritt(richtung) } label: {
+            Image(systemName: symbol).font(.subheadline.weight(.semibold)).foregroundStyle(Tone.moss)
+                .frame(maxWidth: breit ? 44 : .infinity, minHeight: 38).background(Tone.mossSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain).buttonRepeatBehavior(.enabled).accessibilityLabel(richtung < 0 ? T("Less", "Weniger") : T("More", "Mehr"))
+    }
+}
+
+private struct TimerWahl: View {
+    @ObservedObject private var timer = TimerSteuerung.shared
+    let minuten: Int
+    var body: some View {
+        let an = timer.minuten == minuten
+        Button { withAnimation(.snappy) { timer.minuten = minuten } } label: {
+            Text("\(minuten)").font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(an ? Tone.onMoss : Tone.ink)
+                .frame(maxWidth: .infinity, minHeight: 40).background(an ? Tone.moss : Tone.sunken, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(PressStyle()).accessibilityLabel("\(minuten) min").accessibilityAddTraits(an ? .isSelected : [])
     }
 }
 
 /// Dieselben Timer wie über Siri: ein einmaliger Wecker auf dem Armband.
 private struct TimerSeite: View {
-    @State private var minuten = 10
-    @State private var laeuft = false
-    @State private var meldung: String?
-    @State private var stand = 0
+    @ObservedObject private var timer = TimerSteuerung.shared
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 15)) { _ in
-            Card {
-                Eyebrow(T("Running", "Läuft"))
-                let liste = FitbitTimer.laufend
-                if liste.isEmpty { Text(T("No timer.", "Kein Timer.")).font(.subheadline).foregroundStyle(Tone.ink2).padding(.top, 8) }
-                ForEach(liste, id: \.id) { e in
-                    HStack(alignment: .firstTextBaseline) {
-                        KachelZahl(zahl: "\(max(1, Int((e.faellig.timeIntervalSinceNow / 60).rounded(.up))))", einheit: "min")
-                        Spacer()
-                        Text(T("Buzzes at ", "Vibriert um ") + uhrzeit(e.faellig)).font(.footnote).monospacedDigit().foregroundStyle(Tone.ink2)
+        TimelineView(.periodic(from: .now, by: FitbitTimer.laufend.isEmpty ? 15 : 1)) { _ in
+            let liste = FitbitTimer.laufend
+            if !liste.isEmpty {
+                Card {
+                    Eyebrow(T("Running", "Läuft"))
+                    ForEach(liste, id: \.id) { e in
+                        let zeit = TimerSteuerung.rest(e)
+                        HStack(alignment: .firstTextBaseline) {
+                            KachelZahl(zahl: zeit.zahl, einheit: zeit.einheit)
+                            Spacer()
+                            Text(T("Buzzes at ", "Vibriert um ") + uhrzeit(e.faellig)).font(.footnote).monospacedDigit().foregroundStyle(Tone.ink2)
+                        }
+                        .padding(.top, 8)
                     }
-                    .padding(.top, 8)
-                }
-                if !liste.isEmpty {
-                    Button(T("Delete timers", "Timer löschen"), role: .destructive) { senden { await FitbitTimer.allesLoeschen() } }
-                        .font(.footnote.weight(.semibold)).foregroundStyle(Tone.signal).padding(.top, 14).disabled(laeuft)
+                    Button(T("Delete timers", "Timer löschen"), role: .destructive) { timer.loeschen() }
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Tone.signal).padding(.top, 14).disabled(timer.sendet)
                 }
             }
         }
-        .id(stand)
         Card {
             Eyebrow(T("New timer", "Neuer Timer"))
-            HStack {
-                schritt("minus", -1)
-                KachelZahl(zahl: "\(minuten)", einheit: "min", groesse: 56).frame(maxWidth: .infinity)
-                schritt("plus", 1)
+            HStack(spacing: 0) {
+                rad(0...23, T("h", "Std."), T("Hours", "Stunden"), Binding(get: { timer.minuten / 60 }, set: { stellen($0, timer.minuten % 60) }))
+                rad(0...59, "Min.", T("Minutes", "Minuten"), Binding(get: { timer.minuten % 60 }, set: { stellen(timer.minuten / 60, $0) }))
+            }
+            .frame(height: 130)
+            .background { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Tone.sunken).frame(height: 36) }
+            .padding(.top, 4)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                ForEach(TimerSteuerung.schnell, id: \.self) { TimerWahl(minuten: $0) }
             }
             .padding(.top, 10)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
-                ForEach([5, 10, 15, 20, 30, 45, 60, 90], id: \.self) { m in
-                    Button { minuten = m } label: {
-                        Text("\(m)").font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(minuten == m ? Tone.onMoss : Tone.ink)
-                            .frame(maxWidth: .infinity, minHeight: 40).background(minuten == m ? Tone.moss : Tone.sunken, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    }
-                    .buttonStyle(PressStyle()).accessibilityLabel("\(m) min")
-                }
-            }
-            .padding(.top, 14)
             HStack(spacing: 12) {
-                PillButton(title: T("Start on band", "Auf dem Armband starten"), symbol: "timer", prominent: true) { senden { await FitbitTimer.starten(minuten: minuten) } }
-                    .disabled(laeuft).opacity(laeuft ? 0.5 : 1)
-                if laeuft { ProgressView() }
+                PillButton(title: T("Start on band", "Auf dem Armband starten"), symbol: "timer", prominent: true) { timer.starten() }
+                    .disabled(timer.sendet || timer.minuten == 0).opacity(timer.sendet || timer.minuten == 0 ? 0.5 : 1)
+                if timer.sendet { ProgressView() }
             }
             .padding(.top, 16)
-            if let meldung { Text(meldung).font(.footnote).foregroundStyle(Tone.ink).padding(.top, 12) }
-            Text(T("Creates a one-time alarm on the band. It buzzes even if the iPhone is locked or far away.", "Stellt einen einmaligen Wecker auf dem Armband. Er vibriert auch, wenn das iPhone gesperrt oder weit weg ist."))
+            if let meldung = timer.meldung { Text(meldung).font(.footnote).foregroundStyle(Tone.ink).padding(.top, 12) }
+            Text(T("Creates a one-time alarm on the band. It buzzes even if the iPhone is locked or far away. The band only knows full minutes, so it can be up to 30 seconds off.",
+                   "Stellt einen einmaligen Wecker auf dem Armband. Er vibriert auch, wenn das iPhone gesperrt oder weit weg ist. Das Armband kennt nur volle Minuten, deshalb kann er bis zu 30 Sekunden abweichen."))
                 .font(.caption).foregroundStyle(Tone.ink2).padding(.top, 12)
         }
-        .sensoryFeedback(.selection, trigger: minuten)
+        .sensoryFeedback(.selection, trigger: timer.minuten)
+        .onAppear { timer.meldung = nil }
+        .onDisappear { if timer.minuten == 0 { timer.minuten = 1 }; timer.fehler = nil }
     }
-    private func senden(_ was: @escaping @MainActor () async -> String) {
-        guard !laeuft else { return }
-        laeuft = true; meldung = nil
-        Task { @MainActor in meldung = await was(); laeuft = false; stand += 1 }
-    }
-    private func schritt(_ symbol: String, _ um: Int) -> some View {
-        Button { minuten = min(1380, max(1, minuten + um)) } label: {
-            Image(systemName: symbol).font(.headline).foregroundStyle(Tone.moss).frame(width: 44, height: 44).background(Tone.mossSoft, in: Circle())
+    private func stellen(_ stunden: Int, _ minuten: Int) { timer.minuten = min(TimerSteuerung.hoechstens, stunden * 60 + minuten) }
+    private func rad(_ werte: ClosedRange<Int>, _ einheit: String, _ name: String, _ wert: Binding<Int>) -> some View {
+        HStack(spacing: 0) {
+            Picker(name, selection: wert) { ForEach(werte, id: \.self) { Text("\($0)").monospacedDigit().tag($0) } }
+                .pickerStyle(.wheel).labelsHidden().frame(width: 84, height: 130).clipped()
+            Text(einheit).font(.headline).foregroundStyle(Tone.ink).fixedSize()
         }
-        .buttonStyle(.plain).buttonRepeatBehavior(.enabled).accessibilityLabel(um < 0 ? T("Less", "Weniger") : T("More", "Mehr"))
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -1516,11 +1684,13 @@ private struct Schrittwoche {
 private struct SchrittBalken: View {
     let woche: Schrittwoche
     let tage: Bool
+    /// Kleine Kachel: Wochentage nur mit einem Buchstaben
+    var eng = false
     var body: some View {
         let hoch = max(woche.tage.map(\.wert).max() ?? 0, woche.ziel)
-        VStack(spacing: 5) {
+        VStack(spacing: eng ? 3 : 5) {
             GeometryReader { f in
-                HStack(alignment: .bottom, spacing: tage ? 8 : 3) {
+                HStack(alignment: .bottom, spacing: eng ? 4 : tage ? 8 : 3) {
                     ForEach(woche.tage, id: \.tag) { t in
                         RoundedRectangle(cornerRadius: tage ? 5 : 2, style: .continuous).fill(t.wert == 0 ? Tone.sunken : t.wert >= woche.ziel ? Tone.moss : Tone.moss.opacity(0.4))
                             .frame(height: max(4, f.size.height * CGFloat(t.wert / hoch)))
@@ -1529,9 +1699,9 @@ private struct SchrittBalken: View {
                 .frame(maxHeight: .infinity, alignment: .bottom)
             }
             if tage {
-                HStack(spacing: 8) {
+                HStack(spacing: eng ? 4 : 8) {
                     ForEach(woche.tage, id: \.tag) { t in
-                        Text(datumText(t.tag, .dateTime.weekday(.abbreviated))).font(.caption2.weight(Calendar.current.isDateInToday(t.tag) ? .bold : .regular)).foregroundStyle(Tone.ink2).frame(maxWidth: .infinity)
+                        Text(datumText(t.tag, .dateTime.weekday(eng ? .narrow : .abbreviated))).font(.system(size: eng ? 9 : 11).weight(Calendar.current.isDateInToday(t.tag) ? .bold : .regular)).foregroundStyle(Tone.ink2).frame(maxWidth: .infinity)
                     }
                 }
             }
@@ -1547,9 +1717,9 @@ private struct WochenschritteKachel: View {
         let woche = Schrittwoche(library, band)
         KachelKarte(art: .wochenschritte, breit: breit, dazu: T("Goal ", "Ziel ") + Int(woche.ziel).formatted(.number.locale(Sprache.locale))) {
             KachelZahl(zahl: woche.schnitt.map { Int($0).formatted(.number.locale(Sprache.locale)) } ?? "—", groesse: breit ? 40 : 34).padding(.top, 8)
-            KachelZeile(T("Average, without today", breit ? "Durchschnitt, ohne heute" : "Ø ohne heute"))
+            KachelZeile(breit ? T("Average per day, without today", "Durchschnitt am Tag, ohne heute") : T("per day, without today", "am Tag, ohne heute"))
             if !breit { Spacer(minLength: 0) }
-            SchrittBalken(woche: woche, tage: breit).frame(height: breit ? 96 : 36).padding(.top, breit ? 12 : 4)
+            SchrittBalken(woche: woche, tage: true, eng: !breit).frame(height: breit ? 96 : 46).padding(.top, breit ? 12 : 4)
         }
     }
 }
@@ -1586,10 +1756,10 @@ private struct FormKachel: View {
     }
 }
 
-// MARK: Schmale Kacheln
+// MARK: Flache Kacheln
 
-/// Ein Viertel der Seite breit: Symbol, etwas zum Hinsehen (Säule, Kurve oder Knopf), Zahl und Name untereinander.
-private struct SchmaleKachel: View {
+/// Halb so hoch wie eine kleine: links Name und Zahl, rechts etwas zum Hinsehen (Ring, Kurve oder Knopf).
+private struct FlacheKachel: View {
     @EnvironmentObject private var band: BandConnection
     @EnvironmentObject private var library: AppStore
     @EnvironmentObject private var live: LiveHeartRate
@@ -1603,19 +1773,19 @@ private struct SchmaleKachel: View {
         switch art {
         case .schritte:
             let heute = library.schritteJeTag(band)[tagVor(0)]
-            karte(heute.map { Int($0).formatted(.number.locale(Sprache.locale)) }) { saeule((heute ?? 0) / Double(max(library.data.goal, 1))) }
+            karte(heute.map { Int($0).formatted(.number.locale(Sprache.locale)) }) { ring((heute ?? 0) / Double(max(library.data.goal, 1))) }
         case .schlaf: schlaf
         case .puls: puls.livePulsAn()
         case .akku:
             let prozent = band.deviceInfo?.batteryPercent
-            karte(prozent.map(String.init), "%", symbol: akkuSymbol(prozent), farbe: akkuFarbe(prozent)) { saeule(Double(prozent ?? 0) / 100, akkuFarbe(prozent)) }
+            karte(prozent.map(String.init), "%", symbol: akkuSymbol(prozent), farbe: akkuFarbe(prozent)) { ring(Double(prozent ?? 0) / 100, akkuFarbe(prozent)) }
         case .ruhepuls: metrik(.restingPulse)
         case .hrv: metrik(.hrvSDNN)
         case .schlafmitte: metrik(.sleepMidpoint)
         case .koerper: koerper
         case .erholung:
             let stand = library.readiness()
-            karte(stand.map { "\($0.score)" }) { saeule(Double(stand?.score ?? 0) / 100, stand?.band == "Low" ? Tone.signal : Tone.moss) }
+            karte(stand.map { "\($0.score)" }) { ring(Double(stand?.score ?? 0) / 100, stand?.band == "Low" ? Tone.signal : Tone.moss) }
         case .training:
             let diese = HabitDatum.wochenAnfang(Date())
             let minuten = library.data.workouts.filter { $0.date >= diese }.map(\.minutes).reduce(0, +)
@@ -1626,7 +1796,7 @@ private struct SchmaleKachel: View {
         case .habits:
             let heute = HabitDatum.schluessel(Date()), alle = gewohnheiten.habits.count
             let fertig = gewohnheiten.habits.filter { $0.tage.contains(heute) }.count
-            if (1...8).contains(alle) { haken(heute) } else { karte(alle == 0 ? nil : "\(fertig)/\(alle)") { saeule(alle == 0 ? 0 : Double(fertig) / Double(alle)) } }
+            if (1...8).contains(alle) { haken(heute) } else { karte(alle == 0 ? nil : "\(fertig)/\(alle)") { ring(alle == 0 ? 0 : Double(fertig) / Double(alle)) } }
         case .wecker:
             let naechster = WeckerKachel.naechster(band)
             karte(naechster?.wecker.time) {
@@ -1642,17 +1812,11 @@ private struct SchmaleKachel: View {
             karte(letzte.map { gewichtText($0.kg) }, "kg") {
                 RundKnopf(symbol: "plus") { aktionen.wiegen.wrappedValue = true }.accessibilityLabel(T("Log weight", "Gewicht eintragen"))
             }
-        case .timer:
-            TimelineView(.periodic(from: .now, by: 15)) { _ in
-                let naechster = FitbitTimer.laufend.first
-                karte(naechster.map { "\(max(1, Int(($0.faellig.timeIntervalSinceNow / 60).rounded(.up))))" } ?? T("Off", "Aus"), naechster == nil ? "" : "min") {
-                    Text(naechster.map { uhrzeit($0.faellig) } ?? "").font(.caption).monospacedDigit().foregroundStyle(Tone.ink2)
-                }
-            }
+        case .timer: FlacherTimer()
         case .gym:
             TimelineView(.periodic(from: .now, by: 60)) { _ in
                 let tag = gewohnheiten.gymTag, fertig = tag?.uebungen.filter(\.erledigt).count ?? 0, alle = tag?.uebungen.count ?? 0
-                karte(alle == 0 ? nil : "\(fertig)/\(alle)", tag?.name ?? "") { saeule(alle == 0 ? 0 : Double(fertig) / Double(alle)) }
+                karte(alle == 0 ? nil : "\(fertig)/\(alle)", tag?.name ?? "") { ring(alle == 0 ? 0 : Double(fertig) / Double(alle)) }
             }
         case .letztes:
             let e = library.data.workouts.max { $0.date < $1.date }
@@ -1665,11 +1829,11 @@ private struct SchmaleKachel: View {
         case .schlafqualitaet:
             let nacht = letzteNacht(library, verlauf.daten).flatMap { $0.mitPhasen ? $0 : nil }
             karte(nacht.map { stundenText($0.festGeschaetzt) }, T("sound", "fest, ca.")) {
-                saeule((nacht?.festGeschaetzt ?? 0) / ((nacht?.festZiel ?? 1) * 2), (nacht?.festGeschaetzt ?? 0) >= (nacht?.festZiel ?? 0) ? Tone.moss : Schlafphase.unruheFarbe)
+                ring((nacht?.festGeschaetzt ?? 0) / ((nacht?.festZiel ?? 1) * 2), (nacht?.festGeschaetzt ?? 0) >= (nacht?.festZiel ?? 0) ? Tone.moss : Schlafphase.unruheFarbe)
             }
         case .wochenschritte:
             let woche = Schrittwoche(library, band)
-            karte(woche.schnitt.map { Int($0).formatted(.number.locale(Sprache.locale)) }, T("avg steps", "Ø Schritte")) { SchrittBalken(woche: woche, tage: false).frame(maxHeight: 40) }
+            karte(woche.schnitt.map { Int($0).formatted(.number.locale(Sprache.locale)) }) { SchrittBalken(woche: woche, tage: false).frame(width: 56, height: 36) }
         case .form:
             let staende = formStaende(library)
             karte(staende.last.map { Format.signed($0.form) }) { linie(staende.map { (x: $0.date.timeIntervalSince1970, y: $0.fitness) }, Tone.moss) }
@@ -1678,60 +1842,67 @@ private struct SchmaleKachel: View {
 
     private var name: String { art == .koerper ? T("Body", "Körper") : art.kurz }
 
-    /// Habits zum Abhaken: ab fünf in zwei Spalten. Offen steht der Anfangsbuchstabe drin.
+    /// Habits zum Abhaken mit Anfangsbuchstaben: bis fünf in einer Reihe unter dem Namen, sonst in zwei Reihen ohne ihn.
     private func haken(_ heute: String) -> some View {
-        rahmen {
-            let zwei = gewohnheiten.habits.count > 4
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: zwei ? 2 : 1), spacing: 2) {
-                ForEach(gewohnheiten.habits) { h in
+        let alle = gewohnheiten.habits, zwei = alle.count > 5
+        return VStack(alignment: .leading, spacing: 4) {
+            if !zwei { ueberschrift() }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: zwei ? 4 : 5), alignment: .leading, spacing: 2) {
+                ForEach(alle) { h in
                     let farbe = HabitFarbe.farbe(h.farbe), ja = h.tage.contains(heute)
                     Button { gewohnheiten.umschalten(h.id, heute) } label: {
                         Group {
                             if ja { Image(systemName: "checkmark").font(.caption2.weight(.heavy)) } else { Text(h.name.prefix(1).uppercased()).font(.caption.weight(.bold)) }
                         }
-                        .foregroundStyle(ja ? Tone.surface : farbe).frame(width: 24, height: 24)
+                        .foregroundStyle(ja ? Tone.surface : farbe).frame(width: 25, height: 25)
                         .background(ja ? farbe : farbe.opacity(0.18), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .frame(maxWidth: .infinity, minHeight: 28).contentShape(Rectangle())
                     }
                     .buttonStyle(PressStyle()).accessibilityLabel(h.name).accessibilityValue(ja ? T("Done", "Erledigt") : T("Open", "Offen"))
                 }
             }
-            .frame(maxHeight: .infinity)
         }
-        .sensoryFeedback(.selection, trigger: gewohnheiten.habits.filter { $0.tage.contains(heute) }.count)
+        .modifier(FlacherRahmen(getrennt: true))
+        .sensoryFeedback(.selection, trigger: alle.filter { $0.tage.contains(heute) }.count)
     }
 
-    private func karte<Mitte: View>(_ zahl: String?, _ einheit: String = "", symbol: String? = nil, farbe: Color? = nil, @ViewBuilder mitte: () -> Mitte) -> some View {
-        rahmen(symbol, farbe) {
-            mitte().frame(maxWidth: .infinity, maxHeight: .infinity)
-            VStack(spacing: 0) {
-                Text(zahl ?? "—").font(.figure(26)).monospacedDigit().foregroundStyle(Tone.ink)
-                if !einheit.isEmpty, zahl != nil { Text(einheit).font(.system(size: 11)).foregroundStyle(Tone.ink2) }
-            }
-            .lineLimit(1).minimumScaleFactor(0.55)
+    private func ueberschrift(_ symbol: String? = nil, _ farbe: Color? = nil) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: symbol ?? art.symbol).font(.caption2).foregroundStyle(farbe ?? art.farbe)
+            Text(name).font(.caption2.weight(.medium)).foregroundStyle(Tone.ink2)
         }
+        .lineLimit(1).minimumScaleFactor(0.7).frame(height: 14)
     }
-    private func rahmen<Inhalt: View>(_ symbol: String? = nil, _ farbe: Color? = nil, @ViewBuilder inhalt: () -> Inhalt) -> some View {
-        VStack(spacing: 6) {
-            Image(systemName: symbol ?? art.symbol).font(.subheadline).foregroundStyle(farbe ?? art.farbe).frame(height: 18)
-            inhalt()
-            Text(name).font(.caption2.weight(.medium)).foregroundStyle(Tone.ink2).lineLimit(1).minimumScaleFactor(0.6)
+    private func karte<Rechts: View>(_ zahl: String?, _ einheit: String = "", symbol: String? = nil, farbe: Color? = nil, @ViewBuilder rechts: () -> Rechts) -> some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                ueberschrift(symbol, farbe)
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text(zahl ?? "—").font(.figure(26)).monospacedDigit().foregroundStyle(Tone.ink).layoutPriority(1)
+                    if !einheit.isEmpty, zahl != nil { Text(einheit).font(.system(size: 11)).foregroundStyle(Tone.ink2) }
+                }
+                .lineLimit(1).minimumScaleFactor(0.6)
+            }
+            Spacer(minLength: 0)
+            rechts()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.horizontal, 8).padding(.vertical, 14)
-        .background(Tone.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .accessibilityElement(children: [.training, .gewicht, .habits].contains(art) ? .contain : .combine)
+        .modifier(FlacherRahmen(getrennt: [.training, .gewicht].contains(art)))
     }
 
-    /// Füllt sich von unten.
-    private func saeule(_ anteil: Double, _ farbe: Color = Tone.moss) -> some View {
-        GeometryReader { f in
-            ZStack(alignment: .bottom) {
-                Capsule().fill(Tone.sunken)
-                if anteil > 0 { Capsule().fill(farbe).frame(height: max(12, f.size.height * CGFloat(min(1, anteil)))) }
+    private func ring(_ anteil: Double, _ farbe: Color = Tone.moss) -> some View { bogen([(farbe, min(1, max(0, anteil)))]) }
+    /// Abschnitte hintereinander auf einem Ring, Anteile zusammen höchstens 1.
+    private func bogen(_ teile: [(farbe: Color, anteil: Double)]) -> some View {
+        ZStack {
+            Circle().stroke(Tone.sunken, lineWidth: 6)
+            ForEach(teile.indices, id: \.self) { i in
+                let von = teile[..<i].map(\.anteil).reduce(0, +)
+                if teile[i].anteil > 0 {
+                    Circle().trim(from: von, to: von + teile[i].anteil).stroke(teile[i].farbe, style: StrokeStyle(lineWidth: 6, lineCap: teile.count == 1 ? .round : .butt))
+                }
             }
+            .rotationEffect(.degrees(-90))
         }
-        .frame(width: 12)
+        .padding(3).frame(width: 42, height: 42).accessibilityHidden(true)
     }
 
     private var schlaf: some View {
@@ -1739,17 +1910,13 @@ private struct SchmaleKachel: View {
         let wert = library.points(.sleepHours).last
         let nacht = letzte.flatMap { $0.key >= wert?.date ?? .distantPast ? $0.value : nil }
         let minuten = (nacht?.geschlafen ?? wert.map { $0.value * 3600 }).map { Int(($0 / 60).rounded()) }
-        // Anteile der Phasen gestapelt, tief unten
         let teile = [Schlafphase.wach, .rem, .leicht, .tief, .schlaf].compactMap { p -> (phase: Schlafphase, dauer: Double)? in
             let d = nacht?.dauer(p) ?? 0
             return d > 0 ? (p, d) : nil
         }
         let summe = max(teile.map(\.dauer).reduce(0, +), 1)
         return karte(minuten.map { stundenText(Double($0) * 60) }, T("h", "Std.")) {
-            GeometryReader { f in
-                VStack(spacing: 0) { ForEach(teile, id: \.phase) { t in Rectangle().fill(t.phase.farbe).frame(height: f.size.height * CGFloat(t.dauer / summe)) } }
-            }
-            .frame(width: 12).background(Tone.sunken).clipShape(Capsule())
+            bogen(teile.map { ($0.phase.farbe, $0.dauer / summe) })
         }
     }
 
@@ -1770,24 +1937,25 @@ private struct SchmaleKachel: View {
     }
 
     private var koerper: some View {
-        rahmen {
-            VStack(spacing: 4) {
+        VStack(alignment: .leading, spacing: 5) {
+            ueberschrift()
+            HStack(spacing: 6) {
                 ForEach([MetricKind.hrvSDNN, .restingPulse, .sleepHours]) { kind in
                     let punkte = library.points(kind), signal = FitnessMath.signal(kind, punkte)
                     HStack(spacing: 5) {
                         Circle().fill(signal.map { $0.shown(kind.decimals) == .within ? Tone.moss : Tone.signal } ?? Tone.ink3).frame(width: 6, height: 6)
                         Text((signal?.recent ?? punkte.last?.value).map { Format.value($0, kind) } ?? "—").font(.figure(20)).monospacedDigit().foregroundStyle(Tone.ink)
                     }
-                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityElement(children: .ignore).accessibilityLabel(kind.short)
                     .accessibilityValue((signal?.recent ?? punkte.last?.value).map { Format.value($0, kind) } ?? "—")
                 }
             }
-            .frame(maxHeight: .infinity)
         }
+        .modifier(FlacherRahmen())
     }
 
-    /// Kleine Kurve ohne Achsen, höchstens 34 Punkte hoch.
+    /// Kleine Kurve ohne Achsen, 56 mal 30 Punkte.
     @ViewBuilder private func linie(_ werte: [(x: Double, y: Double)], _ farbe: Color) -> some View {
         if werte.count > 1 {
             let xs = werte.map(\.x), ys = werte.map(\.y)
@@ -1801,8 +1969,59 @@ private struct SchmaleKachel: View {
                 }
                 .stroke(farbe, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
             }
-            .frame(maxHeight: 34).padding(.horizontal, 4).accessibilityHidden(true)
+            .frame(width: 56, height: 30).accessibilityHidden(true)
         }
+    }
+}
+
+/// Zeit antippen öffnet die Auswahl, der Knopf startet.
+private struct FlacherTimer: View {
+    @ObservedObject private var timer = TimerSteuerung.shared
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: FitbitTimer.laufend.isEmpty ? 15 : 1)) { _ in
+            let naechster = FitbitTimer.laufend.first
+            let zeit = naechster.map(TimerSteuerung.rest) ?? TimerSteuerung.text(timer.minuten)
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 5) {
+                        Image(systemName: Kachel.timer.symbol).font(.caption2).foregroundStyle(Kachel.timer.farbe)
+                        Text(naechster.map { T("until ", "bis ") + uhrzeit($0.faellig) } ?? Kachel.timer.kurz).font(.caption2.weight(.medium)).monospacedDigit().foregroundStyle(Tone.ink2)
+                    }
+                    .lineLimit(1).frame(height: 14)
+                    if naechster == nil {
+                        Menu {
+                            Picker(T("Time", "Zeit"), selection: $timer.minuten) {
+                                ForEach(Set(TimerSteuerung.schnell + [1, 3, timer.minuten]).sorted(), id: \.self) { m in Text("\(m) min").tag(m) }
+                            }
+                        } label: {
+                            HStack(spacing: 4) { zahl(zeit); Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Tone.ink2) }.contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).accessibilityLabel(T("Choose time", "Zeit wählen")).accessibilityValue("\(timer.minuten) min")
+                    } else { zahl(zeit) }
+                }
+                Spacer(minLength: 0)
+                TimerKnopf(laeuft: naechster != nil)
+            }
+            .modifier(FlacherRahmen(getrennt: true))
+        }
+    }
+    private func zahl(_ zeit: (zahl: String, einheit: String)) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 3) {
+            Text(zeit.zahl).font(.figure(26)).monospacedDigit().foregroundStyle(Tone.ink)
+            Text(zeit.einheit).font(.system(size: 11)).foregroundStyle(Tone.ink2)
+        }
+        .lineLimit(1).fixedSize()
+    }
+}
+
+private struct FlacherRahmen: ViewModifier {
+    /// Knöpfe darin einzeln vorlesen
+    var getrennt = false
+    func body(content: Content) -> some View {
+        content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .background(Tone.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .accessibilityElement(children: getrennt ? .contain : .combine)
     }
 }
 
@@ -1842,4 +2061,4 @@ struct KachelSeite: View {
         }
     }
 }
-// Ende Version 5
+// Ende Version 6

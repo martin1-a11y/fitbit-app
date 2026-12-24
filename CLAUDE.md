@@ -26,9 +26,10 @@ Antworten, Commit-Nachrichten und Code-Kommentare auf Deutsch.
 
 ## Aufbau
 - `app/FitbitTimer.swift`: Siri-Aktionen. Einmaliger Wecker auf dem Armband (jetzt + N min), weil iOS wartende Kurzbefehle bei
-  gesperrtem iPhone abbricht. Nur selbst angelegte Wecker anfassen. Kein eigenes `AppShortcutsProvider` (Pebble hat eins).
+  gesperrtem iPhone abbricht. Nur selbst angelegte Wecker anfassen. Abgelaufene werden beim nächsten Start
+  wiederverwendet, sonst von `aufraeumen` gelöscht. `WeckerLoescher` löscht mehrere in einer Verbindung (Umbau an Pebbles `BandConnection` in `einbauen.sh`). Kein eigenes `AppShortcutsProvider` (Pebble hat eins).
 - `app/GoogleHealth.swift`: holt Schlaf, Puls, Ruhepuls, HRV und Schritte direkt von der Google Health API (Hauptweg, Quelle `google`).
-  Client-ID gibt der Nutzer in der App ein, sie steht nie im Repo.
+  Client-ID gibt der Nutzer in der App ein, sie steht nie im Repo. Holt auch im Hintergrund, wenn iOS die App weckt (`imHintergrund`), ohne das Armband zu verbinden.
 - `app/LivePuls.swift`: Live-Puls in der Puls-Kachel und auf ihrer Seite, nicht unter „Trends“ (Wunsch des Nutzers). Braucht „Herzfrequenz teilen“ in Google Health.
 - `app/Gewicht.swift`: Gewicht zum Selbsteintragen (`fitbitTimer.gewicht`, je Tag ein Wert in kg), Kachel in `Startseite.swift`. Der Akku steht zusätzlich oben rechts auf „Heute“.
 - `app/Training.swift`: Trainings von Google (`exercise`) werden Einheiten (Pebbles `WorkoutEntry`, Quelle „Google Health“), getrennt von Gym und Habits (Wunsch des
@@ -38,7 +39,7 @@ Antworten, Commit-Nachrichten und Code-Kommentare auf Deutsch.
 - `app/Tagesverlauf.swift`: Schlafphasen und Pulskurve je Tag (eigene Datei `tagesverlauf.json`, 90 Tage), Akkustand (optional, neue Felder dort
   immer optional, sonst wird die alte Datei verworfen) und die Tagesansichten unter Trends. Das Armband liefert je Abruf nur einen Pulswert, die Kurve kommt von Google oder per Kurzbefehl
   (dort nie gruppieren, iOS addiert die Werte; höchstens 1700 Messungen je Lauf, sonst bricht die Kurzbefehle-App ab). „Unruhe“ aus Google Health gibt es in Apple Health nicht.
-- `app/Startseite.swift`: „Heute“ aus Kacheln (schmal/klein/breit), die der Nutzer selbst verschiebt, hinzufügt und entfernt; ersetzt Pebbles
+- `app/Startseite.swift`: „Heute“ aus Kacheln (flach/klein/breit; flach = halb so hoch wie klein, zwei übereinander, nicht hochkant: Wunsch des Nutzers), die der Nutzer selbst verschiebt, hinzufügt und entfernt; ersetzt Pebbles
   `TodayScreen`. Gespeichert in `fitbitTimer.startseite`, die Namen in `enum Kachel` deshalb nicht umbenennen. Jede Kachel öffnet eine eigene Seite,
   nicht den Reiter „Trends“. „Anpassen“ bleibt klein und ganz unten (Wunsch des Nutzers).
 - `app/GymHabits.swift`: Tab „Gym“ und Chip „Habits“. Haken im Gym verfallen nach 4 Stunden.
