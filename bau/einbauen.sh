@@ -100,6 +100,10 @@ perl -0pi -e 's/(    \@State private var deleting: BandAlarm\?\n)/$1    \@Observ
   s/if let deleting \{ band\.delete\(deleting\) \}; deleting = nil/if let deleting { Task { await loescher.loeschen([deleting]) } }; deleting = nil/ or die "Rückfrage: kein Treffer\n";
   s/if let alarm \{ band\.delete\(alarm\) \}; dismiss\(\)/if let alarm { Task { await WeckerLoescher.shared.loeschen([alarm]) } }; dismiss()/ or die "Bearbeiten: kein Treffer\n"' App/UI/AlarmsScreen.swift
 
+# Hintergrundaktualisierung: Pebble nutzt sie nur für Schritt-Mitteilungen, wir holen dabei auch die Werte von Google
+perl -0pi -e 's/BGTaskScheduler\.shared\.cancelAllTaskRequests\(\); return/GoogleHealth.hintergrundPlanen(); return/ or die "Hintergrund planen: kein Treffer\n"' App/AlertCenter.swift
+perl -0pi -e 's/services\.alerts\.runCheck \{ ok in task\.setTaskCompleted\(success: ok\) \}/services.alerts.scheduleNextCheck()\n            services.alerts.runCheck { ok in\n                Task { \@MainActor in\n                    let google = await GoogleHealth.shared.imHintergrund()\n                    task.setTaskCompleted(success: ok || google)\n                }\n            }/ or die "Hintergrund holen: kein Treffer\n"' App/UI/PebbleApp.swift
+
 # 3. Eigene App-Kennung (die von Pebble gehört dem Entwickler). AltStore hängt beim
 #    Installieren noch die Kennung deiner Apple-ID an.
 perl -pi -e 's/PRODUCT_BUNDLE_IDENTIFIER "com\.medpar\.air\.companion"/PRODUCT_BUNDLE_IDENTIFIER "de.fitbittimer.app"/' App/CMakeLists.txt

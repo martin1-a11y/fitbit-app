@@ -1,4 +1,4 @@
-// Version 3 · Direkt von Google Health, ohne Apple Health und Kurzbefehl: Zusatz zu Pebble (Stand ac1b90f)
+// Version 4 · Direkt von Google Health, ohne Apple Health und Kurzbefehl: Zusatz zu Pebble (Stand ac1b90f)
 //
 // Google Health API v4 (https://developers.google.com/health). Holt Schlaf mit Phasen und kurzen Wachmomenten, Puls je
 // 5 Minuten, Ruhepuls, HRV, Schritte und Trainings (weiter in Training.swift). Nur lesen, es wird nichts zu Google geschickt.
@@ -9,6 +9,7 @@
 // - Gespeichert als eigene Quelle „google“, andere Quellen bleiben unberührt. Die HRV ist hier RMSSD, bei Apple SDNN.
 // Neue Werte vom Armband hat Google erst, wenn die Google-Health-App sie abgeglichen hat.
 
+import BackgroundTasks
 import AuthenticationServices
 import Combine
 import CryptoKit
@@ -419,6 +420,22 @@ final class GoogleHealth: NSObject, ObservableObject {
     }
 
     /// Holt neue Werte. Läuft schon ein Abruf, wird auf ihn gewartet.
+    /// Hintergrundaktualisierung: iOS weckt die App ab und zu kurz (wann, entscheidet iOS). Dann nur Google fragen, nicht das
+    /// Armband verbinden, sonst kommt Google Health selbst nicht zum Synchronisieren.
+    nonisolated static func hintergrundPlanen() {
+        Task { @MainActor in
+            guard shared.verbunden, !Services.shared.library.preview else { BGTaskScheduler.shared.cancelAllTaskRequests(); return }
+            let auftrag = BGAppRefreshTaskRequest(identifier: AlertCenter.refreshTaskID)
+            auftrag.earliestBeginDate = Date().addingTimeInterval(30 * 60)
+            try? BGTaskScheduler.shared.submit(auftrag)
+        }
+    }
+    func imHintergrund() async -> Bool {
+        guard verbunden, let vorher = stand else { return false }
+        await abrufen()
+        return (stand ?? vorher) > vorher
+    }
+
     func abrufen() async {
         if let auftrag { await auftrag.value; return }
         guard verbunden, !Services.shared.library.preview else { return }
@@ -685,4 +702,4 @@ struct GoogleHealthSeite: View {
         }
     }
 }
-// Ende Version 3
+// Ende Version 4
