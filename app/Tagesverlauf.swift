@@ -127,6 +127,11 @@ struct Schlafnacht {
     /// Googles „fester Schlaf“, geschätzt. Google zählt Phasen mit niedrigem, gleichmäßigem Puls und gibt den Wert nicht weiter.
     /// In den zwei verglichenen Nächten waren das 57 und 60 % von Tief + REM, daher der feste Anteil und das „ca.“ auf der Karte.
     var festGeschaetzt: TimeInterval { (dauer(.tief) + dauer(.rem)) * 0.59 }
+    /// Zielwerte, abgemessen an der Google-Health-App (siehe `qualitaet`): fester Schlaf mindestens, Unruhe höchstens.
+    var festZiel: TimeInterval { max(geschlafen, 60) * 0.257 }
+    var unruheZiel: TimeInterval { max(geschlafen, 60) * 0.0433 }
+    static let bisFestZiel: TimeInterval = 26 * 60
+    var mitPhasen: Bool { dauer(.schlaf) == 0 }
     var bisTiefOderRem: TimeInterval? {
         abschnitte.filter { $0.phase == .tief || $0.phase == .rem }.map(\.start).min()?.timeIntervalSince(start)
     }
@@ -554,8 +559,8 @@ struct SchlafTagAnsicht<Wahl: View>: View {
         let wach = nacht.unterbrechungen
         let wachSumme: TimeInterval = wach.reduce(0, +)
         let schlaf: Double = max(nacht.geschlafen / 60, 1)
-        let fest: Double = nacht.festGeschaetzt / 60, festZiel: Double = schlaf * 0.257
-        let unruheZiel: Double = schlaf * 0.0433
+        let fest: Double = nacht.festGeschaetzt / 60, festZiel: Double = nacht.festZiel / 60
+        let unruheZiel: Double = nacht.unruheZiel / 60
         return Card {
             Eyebrow(T("Sleep quality", "Schlafqualität"))
             VStack(spacing: 14) {

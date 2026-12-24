@@ -8,7 +8,7 @@ jobs:
   bilder:
     strategy:
       fail-fast: false
-      matrix: { teil: [Bilder, Google, Schmal] }
+      matrix: { teil: [Bilder, Google, Schmal, Neu] }
     runs-on: macos-26-intel
     timeout-minutes: 75
     steps:
@@ -27,6 +27,7 @@ jobs:
           perl -0pi -e 's/(func start\(\) \{\n)/$1        state = .streaming; bpm = 72; updatedAt = Date(); return\n/' App/LiveHeartRate.swift
           perl -0pi -e 's/band\.keysReady, !band\.active, !Services\.shared\.library\.preview/true/; s/let band = Services\.shared\.band\n//' App/LivePuls.swift
           perl -0pi -e 's/a\.dauer \/ 2 \+ 90/a.dauer \/ 2 + 290/ or die' App/UI/Tagesverlauf.swift
+          python3 ../.github/uitest/beispiel.py App/UI/GymHabits.swift
           fi
           perl -0pi -e 's#https://health.googleapis.com#http://localhost:8765#; s#https://oauth2.googleapis.com/token#http://localhost:8765/token#; s/static func lesen\(\) -> String\? \{\n/static func lesen() -> String? {\n        if let t = UserDefaults.standard.string(forKey: "testZugang") { return t }\n/' App/GoogleHealth.swift
           cmake -S App -B b -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0 -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY > cmake.log
@@ -48,7 +49,7 @@ jobs:
           which xcodegen || { curl -sL -o /tmp/x.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip; unzip -q /tmp/x.zip -d /tmp/x; export PATH="/tmp/x/xcodegen/bin:$PATH"; }
           xcodegen
           (python3 google.py > /tmp/bilder/server-aus.txt 2>&1 &); sleep 2
-          xcodebuild test -project Finger.xcodeproj -scheme Finger -only-testing:Finger/${{ matrix.teil }} -destination "id=$ID" 2>&1 | grep -E "Test Case|error:|\*\*" || true
+          xcodebuild test -project Finger.xcodeproj -scheme Finger -only-testing:Finger/${{ matrix.teil }} -destination "id=$ID" 2>&1 | grep -E "Test Case|error:|^Griff|\*\*" || true
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'bilder-${{ matrix.teil }}', path: /tmp/bilder }

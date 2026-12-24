@@ -135,7 +135,8 @@ final class Schmal: XCTestCase {
     func test3Merken() {
         app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]; app.launch(); sleep(4)
         func auf() { for _ in 0..<8 where !app.buttons["Anpassen"].firstMatch.isHittable { app.swipeUp(); sleep(1) }; app.buttons["Anpassen"].firstMatch.tap(); sleep(2) }
-        auf(); griff("Gewicht").tap(); sleep(1); griff("Gewicht").tap(); sleep(1); XCTAssertEqual(griff("Gewicht").value as? String, "Schmal"); app.buttons["Fertig"].firstMatch.tap(); sleep(1)
+        auf(); XCTAssertEqual(griff("Gewicht").value as? String, "Klein"); foto("l0-a"); griff("Gewicht").tap(); sleep(2); XCTAssertEqual(griff("Gewicht").value as? String, "Breit"); foto("l0-b")
+        print("Griff", griff("Gewicht").frame, "Leiste", app.tabBars.firstMatch.frame); app.swipeUp(); sleep(1); griff("Gewicht").tap(); sleep(2); XCTAssertEqual(griff("Gewicht").value as? String, "Schmal"); foto("l0-c"); app.buttons["Fertig"].firstMatch.tap(); sleep(1)
         app.terminate(); app.launch(); sleep(4); auf(); XCTAssertEqual(griff("Gewicht").value as? String, "Schmal", "nicht gemerkt"); foto("l1-gemerkt")
     }
     func test4Knoepfe() {
@@ -145,4 +146,42 @@ final class Schmal: XCTestCase {
         app.staticTexts["Gewicht"].firstMatch.tap(); sleep(2); foto("l3-gewicht-seite")
     }
     func test5Schlaf() { start("schlaf:breit|schlaf:klein"); foto("m0-kachel"); start("puls:klein", tab: 2); foto("m1-schlaf"); app.swipeUp(velocity: .slow); sleep(1); foto("m2-qualitaet") }
+}
+
+final class Neu: XCTestCase {
+    let app = XCUIApplication(bundleIdentifier: "de.fitbittimer.app")
+    override func setUp() { continueAfterFailure = true }
+    func foto(_ n: String) { try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/bilder/\(n).png")) }
+    func start(_ seite: String?, vorschau: Bool = true, tab: Int = 0) {
+        app.launchArguments = (vorschau ? ["--preview"] : []) + ["--tab", "\(tab)", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-fitbitTimer.trendReihenfolge", "Sleep"] + (seite.map { ["-fitbitTimer.startseite", $0] } ?? [])
+        app.launch(); sleep(4)
+    }
+    func griff(_ n: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Breite von \(n) ändern")).firstMatch }
+    let alle = "gewicht:schmal|akku:schmal|puls:schmal|schritte:schmal|training:schmal|habits:schmal|wecker:schmal|schlaf:schmal|erholung:schmal|hrv:schmal|ruhepuls:schmal|koerper:schmal|schlafmitte:schmal|akku:klein"
+    let neue = ["timer", "gym", "letztes", "schlafqualitaet", "wochenschritte", "form", "habits"]
+    func seite(_ g: String) -> String { neue.map { $0 + ":" + g }.joined(separator: "|") }
+    func test1Neu() {
+        start(seite("schmal")); foto("q1-schmal"); start(seite("klein")); foto("q2-klein"); app.swipeUp(); sleep(1); foto("q2-klein-unten")
+        start(seite("breit")); foto("q3-breit"); app.swipeUp(velocity: .slow); sleep(1); foto("q3-breit-2"); app.swipeUp(); sleep(1); foto("q3-breit-3")
+        start(seite("klein"), vorschau: false); foto("q4-leer")
+    }
+    func test2Oeffnen() {
+        start("timer:schmal|gym:schmal|letztes:schmal|schlafqualitaet:schmal|form:schmal|wochenschritte:schmal")
+        func auf(_ n: String, _ bild: String) { app.buttons.matching(NSPredicate(format: "label CONTAINS %@", n)).firstMatch.tap(); sleep(3); foto(bild) }
+        auf("Timer", "r1-timer"); app.buttons["20 min"].firstMatch.tap(); app.buttons["Mehr"].firstMatch.tap(); app.buttons["Auf dem Armband starten"].firstMatch.tap(); sleep(3); foto("r2-timer")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Vorschau-Modus'")).firstMatch.exists)
+        app.navigationBars.buttons.element(boundBy: 0).tap(); sleep(2)
+        auf("Zuletzt", "r3-training"); XCTAssertTrue(app.buttons["Bearbeiten"].exists); app.navigationBars.buttons.element(boundBy: 0).tap(); sleep(2)
+        auf("Qualität", "r4-qualitaet"); app.navigationBars.buttons.element(boundBy: 0).tap(); sleep(2)
+    }
+    func test3Habits() {
+        for g in ["klein", "schmal"] {
+            start("habits:" + g); foto("u1-" + g)
+            let h = app.buttons.matching(NSPredicate(format: "value IN {'Offen', 'Erledigt'}")).firstMatch
+            guard h.exists else { XCTFail("kein Habit zum Abhaken (" + g + ")"); continue }
+            let vorher = h.value as? String; h.tap(); sleep(1); foto("u2-" + g)
+            XCTAssertNotEqual(app.buttons.matching(NSPredicate(format: "value IN {'Offen', 'Erledigt'}")).firstMatch.value as? String, vorher)
+            XCTAssertTrue(app.staticTexts["Heute"].exists || app.navigationBars["Heute"].exists)
+        }
+    }
 }
