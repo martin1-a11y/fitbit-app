@@ -1,7 +1,7 @@
 name: Bilder (vorübergehend)
 on:
-  push:
-    branches: ['claude/zealous-turing-v32hy6']
+  pull_request:
+    branches: [main]
 permissions:
   contents: read
 jobs:
