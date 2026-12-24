@@ -33,12 +33,12 @@ Antworten, Commit-Nachrichten und Code-Kommentare auf Deutsch.
 - `app/Gewicht.swift`: Gewicht zum Selbsteintragen (`fitbitTimer.gewicht`, je Tag ein Wert in kg), Kachel in `Startseite.swift`. Der Akku steht zusätzlich oben rechts auf „Heute“.
 - `app/Training.swift`: Trainings von Google (`exercise`) werden Einheiten (Pebbles `WorkoutEntry`, Quelle „Google Health“), getrennt von Gym und Habits (Wunsch des
   Nutzers). Rohdaten in `Verlaufsdaten.trainings`; der Vergleich damit bewahrt, was der Nutzer ändert oder löscht. Gehen nur auf Wunsch. Dazu die Seite je
-  Training (`TrainingSeite`) mit Puls je Minute und Zonen, auch für selbst gestartete Einheiten.
+  Training (`TrainingSeite`) mit Puls alle 10 Sekunden (Skala und Linien wie in Google Health) und Zonen, auch für selbst gestartete Einheiten.
 - `app/KurzbefehlHealth.swift` (Ersatzweg): nimmt Werte aus Apple Health vom Kurzbefehl „Health zu Pebble“ entgegen.
 - `app/Tagesverlauf.swift`: Schlafphasen und Pulskurve je Tag (eigene Datei `tagesverlauf.json`, 90 Tage), Akkustand (optional, neue Felder dort
   immer optional, sonst wird die alte Datei verworfen) und die Tagesansichten unter Trends. Das Armband liefert je Abruf nur einen Pulswert, die Kurve kommt von Google oder per Kurzbefehl
   (dort nie gruppieren, iOS addiert die Werte; höchstens 1700 Messungen je Lauf, sonst bricht die Kurzbefehle-App ab). „Unruhe“ aus Google Health gibt es in Apple Health nicht.
-- `app/Startseite.swift`: „Heute“ aus Kacheln (klein/breit), die der Nutzer selbst verschiebt, hinzufügt und entfernt; ersetzt Pebbles
+- `app/Startseite.swift`: „Heute“ aus Kacheln (schmal/klein/breit), die der Nutzer selbst verschiebt, hinzufügt und entfernt; ersetzt Pebbles
   `TodayScreen`. Gespeichert in `fitbitTimer.startseite`, die Namen in `enum Kachel` deshalb nicht umbenennen. Jede Kachel öffnet eine eigene Seite,
   nicht den Reiter „Trends“. „Anpassen“ bleibt klein und ganz unten (Wunsch des Nutzers).
 - `app/GymHabits.swift`: Tab „Gym“ und Chip „Habits“. Haken im Gym verfallen nach 4 Stunden.
@@ -54,8 +54,11 @@ Antworten, Commit-Nachrichten und Code-Kommentare auf Deutsch.
   Apple-ID die HealthKit-Berechtigung weg. Früher Umweg per Kurzbefehl, seit der Google-Anbindung nur noch Ersatz → `app/KurzbefehlHealth.swift` (Aktion „Health-Daten übernehmen“,
   Anleitung im README). War im November auf Wunsch entfernt, seit Dezember 2026 auf Wunsch wieder drin. Installieren über einen Mac will der Nutzer nicht.
 - **Schlafqualität** (Trends → Schlaf, `Schlafnacht`): „Vollständiges Aufwachen“ und „Unterbrechungen“ sind nach Googles Definition berechnet
-  (wach über 5 Minuten). Googles „Fester Schlaf“ ist **nicht** Tief + REM (verglichen, weicht deutlich ab) und nicht berechenbar.
-  Die Karte zeigt Tief + REM auf Wunsch unter Googles Namen, deshalb mit „ca.“ und Erklärung darunter.
+  (wach über 5 Minuten). Googles „Fester Schlaf“ sind Phasen mit niedrigem, gleichmäßigem Puls, der Wert kommt nicht über die Schnittstelle. Geschätzt
+  als fester Anteil (59 %) von Tief + REM, abgeglichen an nur zwei Nächten. Schickt der Nutzer weitere Google-Screenshots, den Anteil nachstellen
+  (Werte selbst nicht ins Repo). Zielbereiche von „Fester Schlaf“ und „Unruhe“ wachsen mit der Schlafdauer.
+- Kleine Änderungen (Texte, Abstände, Reihenfolge) nur probebauen und hochladen, Bedientests im Simulator nur bei neuen Funktionen und Umbauten.
+- Namen der Schlafphasen links im Diagramm nur in der großen Kachel auf „Heute“, nicht auf den Seiten (Wunsch des Nutzers).
 - **Direkt von Google Health** über die [Google Health API](https://developers.google.com/health) (seit Dezember 2026, läuft beim Nutzer):
   eigenes Google-Cloud-Projekt des Nutzers, bis 100 Nutzer ohne Prüfung. Im Status „Testing“ verfällt die Anmeldung nach 7 Tagen, veröffentlicht nicht.
   Liefert Schlafphasen samt `shortAwakenings`, Puls, Ruhepuls, HRV (RMSSD, nicht SDNN) und Schritte, aber weder „fester Schlaf“ noch Score.
