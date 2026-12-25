@@ -1,4 +1,4 @@
-// Version 1 · Deutsche Texte für Pebble (Stand ac1b90f), eingesetzt von bau/deutsch.py. Aufbau siehe dort.
+// Version 2 · Deutsche Texte für Pebble (Stand ac1b90f), eingesetzt von bau/deutsch.py. Aufbau siehe dort.
 // Armband-Meldungen, Aktivitäten und Einstufungen stehen in app/Sprache.swift.
 
 # App/UI/PebbleApp.swift
@@ -146,7 +146,8 @@
 = Sleep duration and timing
 > Schlafdauer und Schlafmitte
 = Overlapping asleep stages from one source are merged in noon-to-noon windows. Timing uses the midpoint of the main sleep episode; regularity is its night-to-night variation over 14 nights.
-> Überlappende Schlafphasen einer Quelle werden von Mittag bis Mittag zusammengefasst. Die Schlafmitte ist die Mitte des längsten Schlafs, der Rhythmus ihre Schwankung über 14 Nächte.
++ Overlapping asleep stages from one source are merged and count toward the day you wake up. Timing uses the midpoint of the main sleep episode; regularity is its night-to-night variation over 14 nights.
+> Überlappende Schlafphasen einer Quelle werden zusammengefasst und zählen zu dem Tag, an dem du aufwachst. Die Schlafmitte ist die Mitte des längsten Schlafs, der Rhythmus ihre Schwankung über 14 Nächte.
 = Readiness
 > Erholung
 = A transparent 0–100 recovery heuristic from your own baselines: HRV (40%), resting heart rate (25%), last night’s sleep vs your need (25%) and sleep regularity (10%). Each part is shown; weights rescale to whatever data exists. HRV-led recovery monitoring, not a medical measure.

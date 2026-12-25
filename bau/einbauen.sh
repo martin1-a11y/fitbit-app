@@ -1,5 +1,5 @@
 #!/bin/sh
-# Version 16 · Baut unsere Zusätze in Pebble ein (wird von GitHub Actions aufgerufen, siehe
+# Version 17 · Baut unsere Zusätze in Pebble ein (wird von GitHub Actions aufgerufen, siehe
 # .github/workflows/bauen.yml). Aufruf:  sh bau/einbauen.sh <Pebble-Ordner>
 # Pebble muss auf dem festen Stand ac1b90f stehen – die Änderungen unten passen genau dazu.
 set -eu
@@ -54,6 +54,20 @@ grep -q 'DarstellungAuswahl' App/UI/BandScreen.swift || halt "Darstellungs-Auswa
 
 # 2b1. Kachel „Schritte“: auch die Schritte von Google zeigen
 perl -0pi -e 's/guard let reading = band\.activity, Calendar\.current\.isDateInToday\(reading\.readAt\) else \{ return nil \}\n\s*return reading\.steps/library.schritteHeute(band.activity)/ or die "StepsCard: kein Treffer\n"' App/UI/TodayScreen.swift
+
+# 2b1a. Schlaf nicht um 12 Uhr mittags zerschneiden: Wer länger schläft, hätte den Rest sonst schon als Nacht von morgen.
+#       Blöcke mit weniger als 90 Minuten Abstand gehören zusammen und zählen ganz zu dem Tag, an dem sie enden
+#       (wie `naechte` in Tagesverlauf.swift).
+SCHLAF='    /// Whole sleep blocks (gaps under 90 minutes joined), keyed by the day they end on.
+    static func sleepWindows(_ intervals: [DateInterval], calendar: Calendar = .current) -> [Date: [DateInterval]] {
+        var blocks: [[DateInterval]] = []
+        for interval in merged(intervals) {
+            if let last = blocks.last?.last, interval.start.timeIntervalSince(last.end) < 90 * 60 { blocks[blocks.count - 1].append(interval) }
+            else { blocks.append([interval]) }
+        }
+        return Dictionary(blocks.map { (calendar.startOfDay(for: $0.last!.end), $0) }, uniquingKeysWith: +)
+    }
+' perl -0pi -e 's/    \/\/\/ Groups asleep intervals into noon-to-noon windows.*?(?=    static func sleepByMorning)/$ENV{SCHLAF}/s or die "sleepWindows: kein Treffer\n"' App/Fitness.swift
 
 # 2b2. „Google Health“ als erste Zeile unter Armband → Verbindungen
 perl -0pi -e 's/(\n(\s*)NavigationLink \{ HealthView\(\) \} label:)/\n$2GoogleHealthZeile()$1/ or die "GoogleHealthZeile: kein Treffer\n"' App/UI/BandScreen.swift
@@ -121,4 +135,4 @@ perl -0pi -e 's#(</dict></plist>)#<key>com.apple.security.application-groups</ke
 grep -q 'group.de.fitbittimer.app' App/Pebble.entitlements || halt "App Group ließ sich nicht eintragen."
 
 echo "Zusätze eingebaut."
-# Ende Version 16
+# Ende Version 17

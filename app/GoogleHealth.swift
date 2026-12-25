@@ -1,4 +1,4 @@
-// Version 4 · Direkt von Google Health, ohne Apple Health und Kurzbefehl: Zusatz zu Pebble (Stand ac1b90f)
+// Version 5 · Direkt von Google Health, ohne Apple Health und Kurzbefehl: Zusatz zu Pebble (Stand ac1b90f)
 //
 // Google Health API v4 (https://developers.google.com/health). Holt Schlaf mit Phasen und kurzen Wachmomenten, Puls je
 // 5 Minuten, Ruhepuls, HRV, Schritte und Trainings (weiter in Training.swift). Nur lesen, es wird nichts zu Google geschickt.
@@ -505,8 +505,17 @@ final class GoogleHealth: NSObject, ObservableObject {
             }
             neu[.steps] = schritte
         }
+        var abSchlaf = ab
         if let schlaf {
-            let zeiten = schlaf.phasen.filter { $0.phase != .wach }.map { DateInterval(start: $0.start, end: $0.ende) }
+            // Aus allen gespeicherten Nächten statt nur den neuen, so gilt eine geänderte Zählweise auch für ältere Tage.
+            // Der älteste gespeicherte Tag kann angeschnitten sein, der bleibt deshalb stehen.
+            var verlauf = Tagesverlauf.shared.daten
+            verlauf.ersetzen(schlaf: schlaf.phasen, kurz: schlaf.kurz, quelle: Self.quelle, ab: ab)
+            let phasen = verlauf.schlaf[Self.quelle] ?? []
+            if let erster = phasen.first?.ende {
+                abSchlaf = min(ab, Calendar.current.date(byAdding: .day, value: 2, to: Calendar.current.startOfDay(for: erster))!)
+            }
+            let zeiten = phasen.filter { $0.phase != .wach }.map { DateInterval(start: $0.start, end: $0.ende) }
             neu[.sleepHours] = FitnessMath.sleepByMorning(zeiten).mapValues { $0 / 3600 }
             neu[.sleepMidpoint] = FitnessMath.sleepMidpoints(zeiten)
         }
@@ -516,6 +525,7 @@ final class GoogleHealth: NSObject, ObservableObject {
                 abgeglichen = Trainingsabgleich.abgleichen(neu: trainings, bekannt: Tagesverlauf.shared.daten.trainings ?? [], einheiten: &data.workouts, ab: abTraining, gehen: Trainingsabgleich.gehen)
             }
             for (art, tage) in neu {
+                let ab = art == .sleepHours || art == .sleepMidpoint ? abSchlaf : ab
                 data.metrics.removeAll { $0.kind == art && $0.sourceID == Self.quelle && $0.date >= ab }
                 data.metrics += tage.filter { $0.key >= ab }.map { DailyMetric(kind: art, date: $0.key, value: $0.value, sourceID: Self.quelle, sourceName: "Google Health") }
                 // Beim ersten Abruf Google als Quelle wählen. Danach gilt, was der Nutzer einstellt.
@@ -702,4 +712,4 @@ struct GoogleHealthSeite: View {
         }
     }
 }
-// Ende Version 4
+// Ende Version 5
